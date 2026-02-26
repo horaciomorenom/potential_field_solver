@@ -31,8 +31,9 @@ Every run is controlled by a plain-text namelist. Lines starting with `#` are co
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `point_count` | int | 256 | Grid points for the uniform 1D grid |
-| `grid_type` | string | `uniform` | Grid type (`uniform`) |
+| `grid_type` | string | `uniform` | Grid type (`uniform` \| `icosahedral`) |
 | `icos_levels` | int | 3 | Icosahedral refinement levels (see below) |
+| `initial_conditions` | string | `dipole` | Initial condition type (see below) |
 | `tolerance` | double | 1e-6 | Solver convergence tolerance |
 | `max_iterations` | int | 1000 | Maximum solver iterations |
 | `write_output` | bool | true | Write results CSV |
@@ -83,9 +84,10 @@ struct SimState {
     std::vector<double> areas;
 
     // Field arrays
-    std::vector<double> potential;  // scalar potential φ
-    std::vector<double> grad_x;     // ∂φ/∂x
-    std::vector<double> grad_y;     // ∂φ/∂y
+    std::vector<double> potential;   // scalar potential ψ
+    std::vector<double> grad_r;      // radial component of grad(ψ)      — normal derivative ∂ψ/∂n
+    std::vector<double> grad_phi;    // azimuthal component of grad(ψ)   — longitude direction
+    std::vector<double> grad_theta;  // polar component of grad(ψ)        — co-latitude direction
 
     int    point_count    = 0;
     double solve_residual = 0.0;
@@ -100,21 +102,65 @@ struct SimState {
 |---|---|---|
 | `grid` | `GridModule` | Uniform 1D grid on [0, 2π], fills `x`, `areas` |
 | `icos_grid` | `IcosGridModule` | Icosahedral grid on the unit sphere, fills `x y z areas` |
-| `potential` | `PotentialModule` | Placeholder kernel: φ(x) = sin(x) |
-| `gradient` | `GradientModule` | Central-difference gradient → `grad_x` |
+| `initial_conds` | `InitialCondsModule` | Sets `grad_r` from an analytic initial condition (see below) |
+| `potential` | `PotentialModule` | Evaluates the boundary integral Ψ = 1/(4π) ∬ (∂Ψ/∂n) G dS via direct quadrature |
+| `exact_potential` | `ExactPotentialModule` | Sets `potential` from the analytic dipole formula (ground-truth reference) |
+| `gradient` | `GradientModule` | Central-difference gradient → `grad_r` (1D grids only) |
 | `output` | `OutputModule` | Writes all fields to CSV |
+
+### Initial conditions (`initial_conditions` key)
+
+Set by `InitialCondsModule`. All conditions set `grad_r` = the radial component of the magnetic field B_r = −∂ψ/∂r.
+
+| Value | Formula for `grad_r` |
+|---|---|
+| `dipole` | 2 cos θ = 2z |
+| `tilted_dipole` | 2(x sin α + z cos α), α = 45° from +z toward +x |
+| `uniform` | 1 |
+| `gaussian` | exp(−8(1−z)), blob at north pole |
+| `sh43` | x(x²−3y²)z — real spherical harmonic Y₄³ |
+| `rh4` | (2π/7) sin λ + 30 sin λ cos⁴λ cos(4φ) — Rossby–Haurwitz wave 4 |
+
+### Boundary integral (`potential` module)
+
+Approximates the surface integral at each grid vertex i:
+
+```
+Ψ(xᵢ) = 1/(4π) Σⱼ  grad_r[j] · G(xⱼ, xᵢ) · areas[j]
+```
+
+The Green's function `G` is a stub in `potential_module.cpp` — replace `green_function()` with the actual kernel.
+
+### Exact potential (`exact_potential` module)
+
+Evaluates the dipole scalar potential directly from:
+
+```
+ψ(r) = (m · r) / (4π r³)
+```
+
+on the unit sphere (r = 1, |m|/4π = 1). Writes into `state.potential`. Used to generate ground-truth reference output (`results_exact.csv`).
+
+| `initial_conditions` | Formula for `potential` |
+|---|---|
+| `dipole` | cos θ = z |
+| `tilted_dipole` | x sin α + z cos α, α = 45° |
 
 ### Example namelists
 
 ```
-# 1D uniform pipeline
-modules grid potential gradient output
+# Icosahedral sphere pipeline — boundary integral solver
+icos_levels 5
+initial_conditions dipole
+modules icos_grid initial_conds potential output
 ```
 
 ```
-# Icosahedral sphere pipeline
-icos_levels 4
-modules icos_grid potential output
+# Ground-truth exact dipole potential
+icos_levels 5
+initial_conditions dipole
+modules icos_grid initial_conds exact_potential output
+output_file results_exact.csv
 ```
 
 ---
@@ -124,7 +170,7 @@ modules icos_grid potential output
 The output CSV written by `OutputModule` has one row per grid point:
 
 ```
-x, y, z, area, potential, grad_x, grad_y
+x, y, z, area, potential, grad_r, grad_phi, grad_theta
 ```
 
 ---
@@ -199,7 +245,8 @@ cmake --build build
 .
 ├── CMakeLists.txt
 ├── config.h.in                  # version header template
-├── namelist.txt                 # default runtime config
+├── namelist.txt                 # default runtime config (boundary integral pipeline)
+├── namelist_exact.txt           # ground-truth exact dipole pipeline
 ├── src/
 │   ├── structs.hpp              # RunConfig, SimState
 │   ├── io_utils.hpp/cpp         # namelist parser
@@ -208,8 +255,10 @@ cmake --build build
 │       ├── base_module.hpp      # SimModule abstract base
 │       ├── grid_module.*        # uniform 1D grid
 │       ├── icos_grid_module.*   # icosahedral sphere grid
-│       ├── potential_module.*   # placeholder solver kernel
-│       ├── gradient_module.*    # finite-difference gradient
+│       ├── initial_conds_module.*   # sets grad_r from analytic IC
+│       ├── potential_module.*   # boundary integral solver (stub kernel)
+│       ├── exact_potential_module.* # analytic dipole potential (ground truth)
+│       ├── gradient_module.*    # finite-difference gradient (1D)
 │       └── output_module.*      # CSV writer
 ├── executables/
 │   ├── CMakeLists.txt
