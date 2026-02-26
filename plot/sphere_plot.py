@@ -53,20 +53,6 @@ def plot_sphere_surface(ax, radius: float = 1.0, resolution: int = 50,
                     linewidth=0, antialiased=True, shade=True)
 
 
-def _front_mask(x, y, z, ax) -> np.ndarray:
-    """Boolean mask that is True for points on the hemisphere facing the camera.
-
-    Matplotlib 3D cannot depth-sort a surface against scatter points, so we
-    cull back-facing points instead of relying on occlusion.
-    """
-    elev = np.radians(ax.elev if ax.elev is not None else 30)
-    azim = np.radians(ax.azim if ax.azim is not None else -60)
-    vx = np.cos(elev) * np.cos(azim)
-    vy = np.cos(elev) * np.sin(azim)
-    vz = np.sin(elev)
-    dot = np.asarray(x) * vx + np.asarray(y) * vy + np.asarray(z) * vz
-    return dot >= 0
-
 
 # ---------------------------------------------------------------------------
 # Main plot functions
@@ -96,14 +82,10 @@ def plot_grid_3d(data: GridData,
     """
     fig, ax = _make_ax(ax)
 
+    ax.scatter(data.x, data.y, data.z, s=point_size, c=color, depthshade=True)
+
     if surface:
         plot_sphere_surface(ax)
-        mask = _front_mask(data.x, data.y, data.z, ax)
-        x, y, z = data.x[mask], data.y[mask], data.z[mask]
-    else:
-        x, y, z = data.x, data.y, data.z
-
-    ax.scatter(x, y, z, s=point_size, c=color, depthshade=True)
 
     ax.set_title(f"{title}\n({data.n} points)", fontsize=11)
     _style_sphere_axes(ax)
@@ -136,17 +118,13 @@ def plot_field_3d(data: GridData,
     """
     fig, ax = _make_ax(ax)
 
+    values = data.field(field)
+    sc = ax.scatter(data.x, data.y, data.z, s=point_size, c=values,
+                    cmap=cmap, depthshade=True)
+    fig.colorbar(sc, ax=ax, shrink=0.6, pad=0.1, label=field)
+
     if surface:
         plot_sphere_surface(ax)
-        mask = _front_mask(data.x, data.y, data.z, ax)
-        x, y, z = data.x[mask], data.y[mask], data.z[mask]
-        values = data.field(field)[mask]
-    else:
-        x, y, z = data.x, data.y, data.z
-        values = data.field(field)
-
-    sc = ax.scatter(x, y, z, s=point_size, c=values, cmap=cmap, depthshade=True)
-    fig.colorbar(sc, ax=ax, shrink=0.6, pad=0.1, label=field)
 
     ax.set_title(title or f"{field} on icosahedral grid\n({data.n} points)",
                  fontsize=11)
