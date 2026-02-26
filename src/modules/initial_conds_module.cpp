@@ -4,23 +4,30 @@
 #include <stdexcept>
 
 // ---------------------------------------------------------------------------
-// grad_r = z   (real Y_1^0, proportional to cos(latitude))
+// Radial component of the magnetic dipole field on the unit sphere (r = 1).
+//
+// Scalar potential:  psi(r) = (m . r) / (4*pi*r^3)
+// Magnetic field:    H = -grad(psi)  =>  H_r = 2*(m . r_hat) / (4*pi*r^3)
+//
+// With m = |m| z_hat and normalising |m|/(4*pi) = 1:
+//   grad_r = B_r = 2 cos(theta) = 2 z
 // ---------------------------------------------------------------------------
 static void ic_dipole(SimState& state) {
     for (int i = 0; i < state.point_count; ++i)
-        state.grad_r[i] = state.z[i];
+        state.grad_r[i] = 2.0 * state.z[i];
 }
 
 // ---------------------------------------------------------------------------
-// grad_r = z*cos(tilt) + x*sin(tilt)
-// Dipole axis rotated tilt_deg degrees from +z toward +x.
+// Tilted dipole: same formula with m_hat = sin(alpha) x_hat + cos(alpha) z_hat.
+//   m_hat . r_hat = x*sin(alpha) + z*cos(alpha)
+//   grad_r = B_r = 2*(m_hat . r_hat) = 2*(x*sin(alpha) + z*cos(alpha))
 // ---------------------------------------------------------------------------
 static void ic_tilted_dipole(SimState& state, double tilt_deg = 15.0) {
     const double tilt = tilt_deg * M_PI / 180.0;
     const double ct   = std::cos(tilt);
     const double st   = std::sin(tilt);
     for (int i = 0; i < state.point_count; ++i)
-        state.grad_r[i] = ct * state.z[i] + st * state.x[i];
+        state.grad_r[i] = 2.0 * (ct * state.z[i] + st * state.x[i]);
 }
 
 // ---------------------------------------------------------------------------
