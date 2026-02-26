@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""
+Compare exact and computed solver output and plot the deviation.
+
+Usage
+-----
+  python plot/plot_compare.py results_exact.csv results.csv
+  python plot/plot_compare.py results_exact.csv results.csv --view 2d
+  python plot/plot_compare.py results_exact.csv results.csv --save deviation.png
+"""
+import argparse
+import sys
+import os
+import matplotlib.pyplot as plt
+
+sys.path.insert(0, os.path.dirname(__file__))
+
+from loader import load_grid
+from compare import plot_deviation_3d, plot_deviation_2d, deviation_stats, compute_deviation
+
+
+def parse_args():
+    p = argparse.ArgumentParser(description="Plot deviation between exact and computed potential.")
+    p.add_argument("exact",    help="Path to exact solution CSV")
+    p.add_argument("computed", help="Path to computed solution CSV")
+    p.add_argument("--view",   default="3d", choices=["2d", "3d"],
+                   help="2d = lat/lon map, 3d = sphere scatter (default: 3d)")
+    p.add_argument("--cmap",   default="RdBu_r",
+                   help="Matplotlib colormap (default: RdBu_r)")
+    p.add_argument("--levels", type=int, default=20,
+                   help="Contour levels for --view 2d (default: 20)")
+    p.add_argument("--save",   default=None, metavar="FILE",
+                   help="Save figure to FILE instead of showing it")
+    return p.parse_args()
+
+
+def main():
+    args = parse_args()
+
+    print(f"Loading exact:    {args.exact}")
+    exact = load_grid(args.exact)
+    print(f"  {exact.n} points.")
+
+    print(f"Loading computed: {args.computed}")
+    computed = load_grid(args.computed)
+    print(f"  {computed.n} points.")
+
+    dev   = compute_deviation(exact, computed)
+    stats = deviation_stats(dev, exact.area)
+    print(f"\nDeviation stats:")
+    print(f"  L_inf = {stats['l_inf']:.6e}")
+    print(f"  L2    = {stats['l2']:.6e}")
+    print(f"  mean  = {stats['mean']:.6e}")
+
+    if args.view == "2d":
+        fig, ax, _ = plot_deviation_2d(exact, computed,
+                                       cmap=args.cmap, levels=args.levels)
+    else:
+        fig, ax, _ = plot_deviation_3d(exact, computed, cmap=args.cmap)
+
+    if args.save:
+        fig.savefig(args.save, dpi=150, bbox_inches="tight")
+        print(f"\nSaved to {args.save}")
+    else:
+        plt.show()
+
+
+if __name__ == "__main__":
+    main()
