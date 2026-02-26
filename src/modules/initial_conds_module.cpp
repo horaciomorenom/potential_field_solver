@@ -18,11 +18,12 @@ static void ic_dipole(SimState& state) {
 }
 
 // ---------------------------------------------------------------------------
-// Tilted dipole: same formula with m_hat = sin(alpha) x_hat + cos(alpha) z_hat.
+// Tilted dipole (alpha = 45 deg from +z toward +x).
+// m_hat = sin(alpha) x_hat + cos(alpha) z_hat, so:
 //   m_hat . r_hat = x*sin(alpha) + z*cos(alpha)
 //   grad_r = B_r = 2*(m_hat . r_hat) = 2*(x*sin(alpha) + z*cos(alpha))
 // ---------------------------------------------------------------------------
-static void ic_tilted_dipole(SimState& state, double tilt_deg = 15.0) {
+static void ic_tilted_dipole(SimState& state, double tilt_deg = 45.0) {
     const double tilt = tilt_deg * M_PI / 180.0;
     const double ct   = std::cos(tilt);
     const double st   = std::sin(tilt);

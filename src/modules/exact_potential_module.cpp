@@ -16,11 +16,11 @@ static void exact_dipole(SimState& state) {
 }
 
 // ---------------------------------------------------------------------------
-// Scalar potential of a tilted dipole.
+// Scalar potential of a tilted dipole (alpha = 45 deg from +z toward +x).
 // m_hat = sin(alpha) x_hat + cos(alpha) z_hat, so:
 //   psi = m_hat . r_hat = x*sin(alpha) + z*cos(alpha)
 // ---------------------------------------------------------------------------
-static void exact_tilted_dipole(SimState& state, double tilt_deg = 15.0) {
+static void exact_tilted_dipole(SimState& state, double tilt_deg = 45.0) {
     const double tilt = tilt_deg * M_PI / 180.0;
     const double ct   = std::cos(tilt);
     const double st   = std::sin(tilt);
