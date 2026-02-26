@@ -12,6 +12,6 @@ add_library(PotentialFieldSolver
 )
 
 target_include_directories(PotentialFieldSolver PUBLIC
-    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/src/include
     ${CMAKE_BINARY_DIR}   # for config.h
 )

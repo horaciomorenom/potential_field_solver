@@ -244,24 +244,35 @@ cmake --build build
 ```
 .
 ├── CMakeLists.txt
-├── config.h.in                  # version header template
-├── namelist.txt                 # default runtime config (boundary integral pipeline)
-├── namelist_exact.txt           # ground-truth exact dipole pipeline
+├── config.h.in                      # version header template
+├── namelist.txt                     # default runtime config (boundary integral pipeline)
+├── namelist_exact.txt               # ground-truth exact dipole pipeline
 ├── src/
-│   ├── structs.hpp              # RunConfig, SimState
-│   ├── io_utils.hpp/cpp         # namelist parser
-│   ├── sphere_utils.hpp/cpp     # project_to_sphere, sphere_tri_area
-│   └── modules/
-│       ├── base_module.hpp      # SimModule abstract base
-│       ├── grid_module.*        # uniform 1D grid
-│       ├── icos_grid_module.*   # icosahedral sphere grid
-│       ├── initial_conds_module.*   # sets grad_r from analytic IC
-│       ├── potential_module.*   # boundary integral solver (stub kernel)
-│       ├── exact_potential_module.* # analytic dipole potential (ground truth)
-│       ├── gradient_module.*    # finite-difference gradient (1D)
-│       └── output_module.*      # CSV writer
+│   ├── include/                     # all headers
+│   │   ├── structs.hpp              # RunConfig, SimState
+│   │   ├── io_utils.hpp             # namelist parser interface
+│   │   ├── sphere_utils.hpp         # project_to_sphere, sphere_tri_area
+│   │   └── modules/
+│   │       ├── base_module.hpp      # SimModule abstract base
+│   │       ├── grid_module.hpp      # uniform 1D grid
+│   │       ├── icos_grid_module.hpp # icosahedral sphere grid
+│   │       ├── initial_conds_module.hpp   # sets grad_r from analytic IC
+│   │       ├── potential_module.hpp       # boundary integral solver
+│   │       ├── exact_potential_module.hpp # analytic dipole potential (ground truth)
+│   │       ├── gradient_module.hpp        # finite-difference gradient (1D)
+│   │       └── output_module.hpp          # CSV writer
+│   ├── io_utils.cpp
+│   ├── sphere_utils.cpp
+│   └── modules/                     # all implementation files
+│       ├── grid_module.cpp
+│       ├── icos_grid_module.cpp
+│       ├── initial_conds_module.cpp
+│       ├── potential_module.cpp
+│       ├── exact_potential_module.cpp
+│       ├── gradient_module.cpp
+│       └── output_module.cpp
 ├── executables/
 │   ├── CMakeLists.txt
-│   └── potential_solver.cpp     # main: factory + pipeline loop
-└── plot/                        # Python visualisation (see plot/plot.md)
+│   └── potential_solver.cpp         # main: factory + pipeline loop
+└── plot/                            # Python visualisation (see plot/plot.md)
 ```
