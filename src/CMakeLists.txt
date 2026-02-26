@@ -7,6 +7,7 @@ add_library(PotentialFieldSolver
     modules/gradient_module.cpp
     modules/output_module.cpp
     modules/initial_conds_module.cpp
+    modules/exact_potential_module.cpp
     # Add new module .cpp files here
 )
 

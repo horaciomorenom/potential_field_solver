@@ -7,6 +7,7 @@
 #include "modules/gradient_module.hpp"
 #include "modules/output_module.hpp"
 #include "modules/initial_conds_module.hpp"
+#include "modules/exact_potential_module.hpp"
 
 #include <iostream>
 #include <memory>
@@ -30,7 +31,8 @@ static ModuleFactory make_factory() {
         {"potential", [] { return std::make_unique<PotentialModule>(); }},
         {"gradient",  [] { return std::make_unique<GradientModule>(); }},
         {"output",        [] { return std::make_unique<OutputModule>(); }},
-        {"initial_conds", [] { return std::make_unique<InitialCondsModule>(); }},
+        {"initial_conds",   [] { return std::make_unique<InitialCondsModule>(); }},
+        {"exact_potential", [] { return std::make_unique<ExactPotentialModule>(); }},
         // {"my_module", [] { return std::make_unique<MyModule>(); }},
     };
 }
