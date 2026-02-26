@@ -147,6 +147,12 @@ def plot_field_2d(data: GridData,
     -------
     fig, ax
     """
+    if not np.any(data.z != 0):
+        raise ValueError(
+            "--view 2d requires a spherical grid (z != 0). "
+            "Use 'icos_grid' in your namelist instead of 'grid'."
+        )
+
     fig, ax = _make_ax_2d(ax)
 
     lon = np.degrees(np.arctan2(data.y, data.x))           # [-180, 180]
