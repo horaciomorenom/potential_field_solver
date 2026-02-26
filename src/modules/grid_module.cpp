@@ -10,8 +10,9 @@ void GridModule::execute(const RunConfig& cfg, SimState& state) {
     state.z.assign(N, 0.0);
     state.areas.assign(N, 2.0 * M_PI / N); // uniform spacing => equal weights
     state.potential.assign(N, 0.0);
-    state.grad_x.assign(N, 0.0);
-    state.grad_y.assign(N, 0.0);
+    state.grad_r.assign(N, 0.0);
+    state.grad_phi.assign(N, 0.0);
+    state.grad_theta.assign(N, 0.0);
 
     if (cfg.grid_type == "uniform") {
         // 1D uniform grid on [0, 2*pi]

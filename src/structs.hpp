@@ -9,6 +9,7 @@ struct RunConfig {
     int         point_count    = 256;
     std::string grid_type      = "uniform";
     int         icos_levels    = 3;     // refinement levels for icosahedral grid
+    std::string initial_conds  = "dipole";
     double      tolerance      = 1e-6;
     int         max_iterations = 1000;
     bool        write_output   = true;
@@ -30,8 +31,9 @@ struct SimState {
 
     // Field values on the grid
     std::vector<double> potential;   // scalar potential phi
-    std::vector<double> grad_x;      // d(phi)/dx
-    std::vector<double> grad_y;      // d(phi)/dy
+    std::vector<double> grad_r;      // radial component of grad(phi)
+    std::vector<double> grad_phi;    // azimuthal component of grad(phi)  (longitude direction)
+    std::vector<double> grad_theta;  // polar component of grad(phi)      (co-latitude direction)
 
     // Metadata set by each module
     int    point_count = 0;

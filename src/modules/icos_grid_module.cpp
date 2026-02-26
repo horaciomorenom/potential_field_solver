@@ -114,6 +114,7 @@ void IcosGridModule::execute(const RunConfig& cfg, SimState& state) {
     state.z     = std::move(zco);
     state.areas = std::move(areas);
     state.potential.assign(N, 0.0);
-    state.grad_x.assign(N, 0.0);
-    state.grad_y.assign(N, 0.0);
+    state.grad_r.assign(N, 0.0);
+    state.grad_phi.assign(N, 0.0);
+    state.grad_theta.assign(N, 0.0);
 }
