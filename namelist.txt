@@ -21,7 +21,7 @@ max_iterations 1000
 
 # Pipeline modules to run (in order)
 # Available: grid, potential, gradient, output
-modules icos_grid potential output
+modules icos_grid initial_conds output
 
 # Output
 write_output true
