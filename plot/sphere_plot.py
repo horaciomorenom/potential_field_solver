@@ -32,13 +32,40 @@ def _make_ax_2d(ax, figsize=(10, 5)):
 
 def plot_sphere_wireframe(ax, radius: float = 1.0, resolution: int = 20,
                           color: str = "lightgray", alpha: float = 0.15):
-    """Draw a transparent reference sphere behind the grid points."""
+    """Draw a transparent wireframe reference sphere."""
     u = np.linspace(0, 2 * np.pi, resolution)
     v = np.linspace(0, np.pi, resolution)
     xs = radius * np.outer(np.cos(u), np.sin(v))
     ys = radius * np.outer(np.sin(u), np.sin(v))
     zs = radius * np.outer(np.ones_like(u), np.cos(v))
     ax.plot_wireframe(xs, ys, zs, color=color, alpha=alpha, linewidth=0.4)
+
+
+def plot_sphere_surface(ax, radius: float = 1.0, resolution: int = 50,
+                        color: str = "white", alpha: float = 0.35):
+    """Draw a semi-transparent sphere surface as a depth cue."""
+    u = np.linspace(0, 2 * np.pi, resolution)
+    v = np.linspace(0, np.pi, resolution)
+    xs = radius * np.outer(np.cos(u), np.sin(v))
+    ys = radius * np.outer(np.sin(u), np.sin(v))
+    zs = radius * np.outer(np.ones_like(u), np.cos(v))
+    ax.plot_surface(xs, ys, zs, color=color, alpha=alpha,
+                    linewidth=0, antialiased=True, shade=True)
+
+
+def _front_mask(x, y, z, ax) -> np.ndarray:
+    """Boolean mask that is True for points on the hemisphere facing the camera.
+
+    Matplotlib 3D cannot depth-sort a surface against scatter points, so we
+    cull back-facing points instead of relying on occlusion.
+    """
+    elev = np.radians(ax.elev if ax.elev is not None else 30)
+    azim = np.radians(ax.azim if ax.azim is not None else -60)
+    vx = np.cos(elev) * np.cos(azim)
+    vy = np.cos(elev) * np.sin(azim)
+    vz = np.sin(elev)
+    dot = np.asarray(x) * vx + np.asarray(y) * vy + np.asarray(z) * vz
+    return dot >= 0
 
 
 # ---------------------------------------------------------------------------
@@ -48,7 +75,7 @@ def plot_sphere_wireframe(ax, radius: float = 1.0, resolution: int = 20,
 def plot_grid_3d(data: GridData,
                  color: str = "steelblue",
                  point_size: float = 8.0,
-                 wireframe: bool = True,
+                 surface: bool = True,
                  title: str = "Icosahedral grid",
                  ax=None):
     """
@@ -59,7 +86,7 @@ def plot_grid_3d(data: GridData,
     data        : GridData from loader.load_grid()
     color       : uniform marker colour
     point_size  : marker size
-    wireframe   : overlay a translucent reference sphere
+    surface     : draw a semi-transparent sphere surface to occlude back-side points
     title       : axes title
     ax          : existing Axes3D to draw into (creates one if None)
 
@@ -69,11 +96,14 @@ def plot_grid_3d(data: GridData,
     """
     fig, ax = _make_ax(ax)
 
-    if wireframe:
-        plot_sphere_wireframe(ax)
+    if surface:
+        plot_sphere_surface(ax)
+        mask = _front_mask(data.x, data.y, data.z, ax)
+        x, y, z = data.x[mask], data.y[mask], data.z[mask]
+    else:
+        x, y, z = data.x, data.y, data.z
 
-    ax.scatter(data.x, data.y, data.z,
-               s=point_size, c=color, depthshade=True, zorder=3)
+    ax.scatter(x, y, z, s=point_size, c=color, depthshade=True)
 
     ax.set_title(f"{title}\n({data.n} points)", fontsize=11)
     _style_sphere_axes(ax)
@@ -84,7 +114,7 @@ def plot_field_3d(data: GridData,
                   field: str = "area",
                   cmap: str = "viridis",
                   point_size: float = 12.0,
-                  wireframe: bool = True,
+                  surface: bool = True,
                   title: str | None = None,
                   ax=None):
     """
@@ -96,7 +126,7 @@ def plot_field_3d(data: GridData,
     field       : field name to colour by ('area', 'potential', 'grad_x', …)
     cmap        : matplotlib colormap name
     point_size  : marker size
-    wireframe   : overlay a translucent reference sphere
+    surface     : draw a semi-transparent sphere surface to occlude back-side points
     title       : axes title (defaults to field name)
     ax          : existing Axes3D
 
@@ -106,13 +136,16 @@ def plot_field_3d(data: GridData,
     """
     fig, ax = _make_ax(ax)
 
-    if wireframe:
-        plot_sphere_wireframe(ax)
+    if surface:
+        plot_sphere_surface(ax)
+        mask = _front_mask(data.x, data.y, data.z, ax)
+        x, y, z = data.x[mask], data.y[mask], data.z[mask]
+        values = data.field(field)[mask]
+    else:
+        x, y, z = data.x, data.y, data.z
+        values = data.field(field)
 
-    values = data.field(field)
-    sc = ax.scatter(data.x, data.y, data.z,
-                    s=point_size, c=values, cmap=cmap,
-                    depthshade=True, zorder=3)
+    sc = ax.scatter(x, y, z, s=point_size, c=values, cmap=cmap, depthshade=True)
     fig.colorbar(sc, ax=ax, shrink=0.6, pad=0.1, label=field)
 
     ax.set_title(title or f"{field} on icosahedral grid\n({data.n} points)",
