@@ -1,1 +1,4 @@
 fast-sphere-sums/
+build/
+__pycache__/
+*.pyc
