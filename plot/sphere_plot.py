@@ -1,8 +1,8 @@
-"""3D sphere visualisation functions for potential-field-solver output."""
+"""Sphere visualisation functions for potential-field-solver output."""
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib.tri as mtri
 from mpl_toolkits.mplot3d import Axes3D  # noqa: F401 (registers 3d projection)
-from matplotlib import cm
 
 try:
     from .loader import GridData
@@ -20,6 +20,14 @@ def _make_ax(ax, figsize=(8, 7)):
         return ax.get_figure(), ax
     fig = plt.figure(figsize=figsize)
     return fig, fig.add_subplot(111, projection="3d")
+
+
+def _make_ax_2d(ax, figsize=(10, 5)):
+    """Return an existing 2D Axes or create one."""
+    if ax is not None:
+        return ax.get_figure(), ax
+    fig, ax = plt.subplots(figsize=figsize)
+    return fig, ax
 
 
 def plot_sphere_wireframe(ax, radius: float = 1.0, resolution: int = 20,
@@ -110,6 +118,58 @@ def plot_field_3d(data: GridData,
     ax.set_title(title or f"{field} on icosahedral grid\n({data.n} points)",
                  fontsize=11)
     _style_sphere_axes(ax)
+    return fig, ax
+
+
+def plot_field_2d(data: GridData,
+                  field: str = "potential",
+                  cmap: str = "RdBu_r",
+                  levels: int = 20,
+                  title: str | None = None,
+                  ax=None):
+    """
+    Plot a scalar field on the sphere as a filled-contour lat/lon map.
+
+    Converts (x, y, z) → (lon, lat), builds a Delaunay triangulation, and
+    masks any triangle that spans more than 180° in longitude to suppress
+    antimeridian seam artefacts.
+
+    Parameters
+    ----------
+    data   : GridData from loader.load_grid()
+    field  : field name to plot ('potential', 'area', 'grad_x', …)
+    cmap   : matplotlib colormap
+    levels : number of contour levels
+    title  : axes title (defaults to field name)
+    ax     : existing 2D Axes to draw into (creates one if None)
+
+    Returns
+    -------
+    fig, ax
+    """
+    fig, ax = _make_ax_2d(ax)
+
+    lon = np.degrees(np.arctan2(data.y, data.x))           # [-180, 180]
+    lat = np.degrees(np.arcsin(np.clip(data.z, -1.0, 1.0))) # [ -90,  90]
+
+    # Build triangulation then mask triangles that straddle the antimeridian
+    tri = mtri.Triangulation(lon, lat)
+    lon_verts = lon[tri.triangles]                           # (n_tri, 3)
+    seam = np.max(lon_verts, axis=1) - np.min(lon_verts, axis=1) > 180
+    tri.set_mask(seam)
+
+    tc = ax.tricontourf(tri, data.field(field), levels=levels, cmap=cmap)
+    fig.colorbar(tc, ax=ax, label=field, shrink=0.8, pad=0.02)
+
+    ax.set_xlim(-180, 180)
+    ax.set_ylim(-90, 90)
+    ax.set_xticks(range(-180, 181, 60))
+    ax.set_yticks(range(-90, 91, 30))
+    ax.set_xlabel("longitude (°)")
+    ax.set_ylabel("latitude (°)")
+    ax.grid(linewidth=0.4, color="gray", alpha=0.5)
+    ax.set_title(title or f"{field} — lat/lon projection\n({data.n} points)",
+                 fontsize=11)
     return fig, ax
 
 
