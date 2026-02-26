@@ -92,7 +92,7 @@ def plot_field_3d(data: GridData,
     Parameters
     ----------
     data        : GridData from loader.load_grid()
-    field       : field name to colour by ('area', 'potential', 'grad_x', …)
+    field       : field name to colour by ('area', 'potential', 'grad_r', …)
     cmap        : matplotlib colormap name
     point_size  : marker size
     wireframe   : overlay a translucent wireframe reference sphere
@@ -135,7 +135,7 @@ def plot_field_2d(data: GridData,
     Parameters
     ----------
     data   : GridData from loader.load_grid()
-    field  : field name to plot ('potential', 'area', 'grad_x', …)
+    field  : field name to plot ('potential', 'area', 'grad_r', …)
     cmap   : matplotlib colormap
     levels : number of contour levels
     title  : axes title (defaults to field name)

@@ -11,9 +11,10 @@ class GridData:
         self.y         = raw["y"]
         self.z         = raw["z"]
         self.area      = raw["area"]
-        self.potential = raw["potential"]
-        self.grad_x    = raw["grad_x"]
-        self.grad_y    = raw["grad_y"]
+        self.potential  = raw["potential"]
+        self.grad_r     = raw["grad_r"]
+        self.grad_phi   = raw["grad_phi"]
+        self.grad_theta = raw["grad_theta"]
         self.n         = len(self.x)
 
     def field(self, name: str) -> np.ndarray:

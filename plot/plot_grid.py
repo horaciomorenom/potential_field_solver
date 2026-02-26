@@ -25,7 +25,7 @@ def parse_args():
     p = argparse.ArgumentParser(description="Plot solver grid output.")
     p.add_argument("csv", help="Path to solver output CSV")
     p.add_argument("--field", default=None,
-                   choices=["area", "potential", "grad_x", "grad_y"],
+                   choices=["area", "potential", "grad_r", "grad_phi", "grad_theta"],
                    help="Field to visualise (default: uniform colour, 3D only)")
     p.add_argument("--view", default="3d", choices=["2d", "3d"],
                    help="2d = filled-contour lat/lon map, 3d = sphere scatter (default: 3d)")
