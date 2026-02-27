@@ -9,10 +9,19 @@
 static double green_function(double xs, double ys, double zs,
                              double xt, double yt, double zt)
 {
-    // TODO: implement the actual Green's function kernel
-    (void)xs; (void)ys; (void)zs;
-    (void)xt; (void)yt; (void)zt;
-    return 1.0;
+    const double r = std::sqrt((xs - xt) * (xs - xt) + 
+                               (ys - yt) * (ys - yt) +  
+                               (zs - zt) * (zs - zt));
+    
+    // vector radii
+    const double rs = std::sqrt(xs*xs + ys*ys + zs*zs);
+    const double rt = std::sqrt(xt*xt + yt*yt + zt*zt);
+    
+    // cos(gamma) angle between r_s and r_t
+    const double cos_gamma = (1 / (rs * rt)) * (xs*xt + ys*yt + zs*zt);
+
+    //return 1.0;
+    return (2 / r) - (std::log(1 + r - rt * cos_gamma) - std::log((1 - cos_gamma) * rs));
 }
 
 // ---------------------------------------------------------------------------
@@ -29,6 +38,8 @@ void PotentialModule::execute(const RunConfig& cfg, SimState& state) {
     for (int i = 0; i < N; ++i) {
         double sum = 0.0;
         for (int j = 0; j < N; ++j) {
+            if (i == j) continue;
+
             sum += state.grad_r[j]
                    * green_function(state.x[j], state.y[j], state.z[j],
                                     state.x[i], state.y[i], state.z[i])
