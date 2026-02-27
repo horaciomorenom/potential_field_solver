@@ -1,12 +1,15 @@
 """Deviation analysis between exact and computed potential fields."""
+import glob
+import os
+import re
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
 
 try:
-    from .loader import GridData
+    from .loader import GridData, load_grid
 except ImportError:
-    from loader import GridData
+    from loader import GridData, load_grid
 
 try:
     from .sphere_plot import plot_sphere_wireframe, _style_sphere_axes, _make_ax, _make_ax_2d
@@ -136,3 +139,89 @@ def plot_deviation_2d(exact: GridData, computed: GridData,
         fontsize=10,
     )
     return fig, ax, dev
+
+
+# ---------------------------------------------------------------------------
+# Convergence analysis across grid levels
+# ---------------------------------------------------------------------------
+
+def convergence_data(data_dir: str) -> list[dict]:
+    """
+    Scan *data_dir* for pairs of ``reconstruction_<tag>.csv`` /
+    ``exact_<tag>.csv``, compute error norms for each pair, and return
+    a list of result dicts sorted by ascending point count.
+
+    Each dict contains:
+      tag    : the label extracted from the filename (e.g. "3", "4", "5")
+      n      : number of grid points
+      l_inf  : max |reconstruction - exact|
+      l2     : area-weighted L2 norm of the deviation
+      mean   : area-weighted mean deviation
+    """
+    pattern = os.path.join(data_dir, "reconstruction_*.csv")
+    recon_files = sorted(glob.glob(pattern))
+    if not recon_files:
+        raise FileNotFoundError(
+            f"No reconstruction_*.csv files found in '{data_dir}'"
+        )
+
+    results = []
+    for recon_path in recon_files:
+        tag = re.search(r"reconstruction_(.+)\.csv$", recon_path).group(1)
+        exact_path = os.path.join(data_dir, f"exact_{tag}.csv")
+        if not os.path.exists(exact_path):
+            raise FileNotFoundError(
+                f"Found {recon_path} but missing matching {exact_path}"
+            )
+
+        exact    = load_grid(exact_path)
+        computed = load_grid(recon_path)
+        dev      = compute_deviation(exact, computed)
+        stats    = deviation_stats(dev, exact.area)
+        results.append({"tag": tag, "n": exact.n, **stats})
+
+    results.sort(key=lambda r: r["n"])
+    return results
+
+
+def plot_convergence(data_dir: str,
+                     title: str | None = None,
+                     ax=None):
+    """
+    Plot L∞ and L2 errors vs number of grid points for all
+    reconstruction / exact pairs found in *data_dir*.
+
+    Uses a log-log scale.  Reference slopes O(N^{-1/2}) and O(N^{-1})
+    are drawn as dashed grey lines to guide the eye.
+
+    Returns
+    -------
+    fig, ax, results  (list of dicts from convergence_data)
+    """
+    results = convergence_data(data_dir)
+
+    ns    = np.array([r["n"]     for r in results])
+    linfs = np.array([r["l_inf"] for r in results])
+    l2s   = np.array([r["l2"]   for r in results])
+
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(7, 5))
+    else:
+        fig = ax.get_figure()
+
+    ax.loglog(ns, linfs, "o-", color="tab:blue",   label=r"$L_\infty$")
+    ax.loglog(ns, l2s,   "s-", color="tab:orange", label=r"$L_2$")
+
+    # Reference slopes anchored at the first data point
+    n0 = ns[0]
+    for exp, label in [(-0.5, r"$O(N^{-1/2})$"), (-1.0, r"$O(N^{-1})$")]:
+        ref = linfs[0] * (ns / n0) ** exp
+        ax.loglog(ns, ref, "--", color="gray", linewidth=0.8, label=label)
+
+    ax.set_xlabel("grid points $N$")
+    ax.set_ylabel("error")
+    ax.set_title(title or "Convergence of potential reconstruction")
+    ax.legend()
+    ax.grid(True, which="both", linewidth=0.4, alpha=0.5)
+
+    return fig, ax, results
