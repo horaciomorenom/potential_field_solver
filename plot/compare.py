@@ -12,9 +12,11 @@ except ImportError:
     from loader import GridData, load_grid
 
 try:
-    from .sphere_plot import plot_sphere_wireframe, _style_sphere_axes, _make_ax, _make_ax_2d
+    from .sphere_plot import (plot_sphere_wireframe, _style_sphere_axes,
+                               _make_ax, _make_ax_2d, _build_ll_triangulation)
 except ImportError:
-    from sphere_plot import plot_sphere_wireframe, _style_sphere_axes, _make_ax, _make_ax_2d
+    from sphere_plot import (plot_sphere_wireframe, _style_sphere_axes,
+                              _make_ax, _make_ax_2d, _build_ll_triangulation)
 
 
 # ---------------------------------------------------------------------------
@@ -111,12 +113,9 @@ def plot_deviation_2d(exact: GridData, computed: GridData,
     lon = np.degrees(np.arctan2(exact.y, exact.x))
     lat = np.degrees(np.arcsin(np.clip(exact.z, -1.0, 1.0)))
 
-    tri = mtri.Triangulation(lon, lat)
-    lon_verts = lon[tri.triangles]
-    tri.set_mask(np.max(lon_verts, axis=1) - np.min(lon_verts, axis=1) > 180)
-
     vmax = np.max(np.abs(dev))
-    tc = ax.tricontourf(tri, dev, levels=levels,
+    tri, dev_aug = _build_ll_triangulation(lon, lat, dev)
+    tc = ax.tricontourf(tri, dev_aug, levels=levels,
                         cmap=cmap, vmin=-vmax, vmax=vmax)
     fig.colorbar(tc, ax=ax, shrink=0.8, pad=0.02,
                  label=r"$\Psi_\mathrm{computed} - \Psi_\mathrm{exact}$")

@@ -14,6 +14,49 @@ except ImportError:
 # Helpers
 # ---------------------------------------------------------------------------
 
+def _build_ll_triangulation(lon, lat, values):
+    """
+    Build a lat/lon Delaunay triangulation for use with tricontourf,
+    with two corrections applied:
+
+    1. Polar extension — synthetic points are added at lat = ±90° spanning
+       all longitudes.  This prevents white gaps at the poles and at the
+       four corners of the rectangular map window.  Each pole's value is
+       taken from the data point nearest to that pole.
+
+    2. Per-edge seam masking — a triangle is masked only when one of its
+       *edges* spans more than 180° in longitude, which correctly identifies
+       antimeridian-crossing triangles without accidentally removing
+       wide-longitude triangles that legitimately cover the polar caps.
+
+    Returns
+    -------
+    tri        : mtri.Triangulation (with mask applied)
+    val_aug    : values array extended with the synthetic pole values
+    """
+    pole_lons = np.arange(-180, 181, 10.0)
+    n_val = values[np.argmax(lat)]
+    s_val = values[np.argmin(lat)]
+
+    lon_aug = np.concatenate([lon, pole_lons, pole_lons])
+    lat_aug = np.concatenate([lat,
+                               np.full(len(pole_lons),  90.0),
+                               np.full(len(pole_lons), -90.0)])
+    val_aug = np.concatenate([values,
+                               np.full(len(pole_lons), n_val),
+                               np.full(len(pole_lons), s_val)])
+
+    tri = mtri.Triangulation(lon_aug, lat_aug)
+
+    # Mask only triangles where an edge crosses the antimeridian
+    lv  = lon_aug[tri.triangles]          # (n_tri, 3)
+    a, b, c = lv[:, 0], lv[:, 1], lv[:, 2]
+    seam = (np.abs(a - b) > 180) | (np.abs(b - c) > 180) | (np.abs(a - c) > 180)
+    tri.set_mask(seam)
+
+    return tri, val_aug
+
+
 def _make_ax(ax, figsize=(8, 7)):
     """Return an existing Axes3D or create one."""
     if ax is not None:
@@ -156,13 +199,8 @@ def plot_field_2d(data: GridData,
     lon = np.degrees(np.arctan2(data.y, data.x))            # [-180, 180]
     lat = np.degrees(np.arcsin(np.clip(data.z, -1.0, 1.0))) # [ -90,  90]
 
-    # Build triangulation then mask triangles that straddle the antimeridian
-    tri = mtri.Triangulation(lon, lat)
-    lon_verts = lon[tri.triangles]                           # (n_tri, 3)
-    seam = np.max(lon_verts, axis=1) - np.min(lon_verts, axis=1) > 180
-    tri.set_mask(seam)
-
-    tc = ax.tricontourf(tri, data.field(field), levels=levels, cmap=cmap)
+    tri, values = _build_ll_triangulation(lon, lat, data.field(field))
+    tc = ax.tricontourf(tri, values, levels=levels, cmap=cmap)
     fig.colorbar(tc, ax=ax, label=field, shrink=0.8, pad=0.02)
 
     ax.set_xlim(-180, 180)
