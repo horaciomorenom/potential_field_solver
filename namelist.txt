@@ -13,7 +13,7 @@ icos_levels 5
 #   modules icos_grid potential output
 
 # Initial conditions: dipole, tilted_dipole
-initial_conditions dipole
+initial_conditions tilted_dipole
 
 # Solver parameters
 tolerance 1e-6
@@ -25,5 +25,5 @@ modules icos_grid initial_conds potential output
 
 # Output
 write_output true
-output_file result.csv
+output_file resultss.csv
  
