@@ -2,7 +2,7 @@
 # Lines starting with '#' are comments
 
 # Grid parameters
-point_count 2562
+point_count 162
 grid_type icosahedral   # uniform | icosahedral
 
 # Icosahedral grid: refinement levels (point count = 10*4^(levels-1) + 2)
@@ -21,8 +21,9 @@ max_iterations 1000
 
 # Pipeline modules to run (in order)
 # Available: grid, potential, gradient, output
-modules icos_grid initial_conds output
+modules icos_grid initial_conds potential output
 
 # Output
 write_output true
-output_file results.csv
+output_file result.csv
+ 

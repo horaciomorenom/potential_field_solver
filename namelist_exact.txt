@@ -19,4 +19,4 @@ modules icos_grid initial_conds exact_potential output
 
 # Output
 write_output true
-output_file results_exact.csv
+output_file exact_5.csv
