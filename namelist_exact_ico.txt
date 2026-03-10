@@ -4,8 +4,8 @@
 # The output file is used as reference for Green's function reconstruction.
 
 # Grid
-# icos_levels 5
-grid_type uniform
+icos_levels 5
+grid_type icosahedral
 
 # Dipole initial condition (sets grad_r = 2*cos(theta))
 initial_conditions dipole
@@ -15,7 +15,7 @@ tolerance 1e-6
 max_iterations 1000
 
 # Pipeline: build grid -> set grad_r -> compute exact psi -> write
-modules latlon_grid initial_conds exact_potential output
+modules icos_grid initial_conds exact_potential output
 
 # Output
 write_output true

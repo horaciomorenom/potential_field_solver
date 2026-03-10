@@ -2,6 +2,7 @@
 #include "structs.hpp"
 #include "io_utils.hpp"
 #include "modules/grid_module.hpp"
+#include "modules/latlon_grid_module.hpp"
 #include "modules/icos_grid_module.hpp"
 #include "modules/potential_module.hpp"
 #include "modules/gradient_module.hpp"
@@ -26,11 +27,12 @@ using ModuleFactory = std::unordered_map<std::string, std::function<std::unique_
 
 static ModuleFactory make_factory() {
     return {
-        {"grid",      [] { return std::make_unique<GridModule>(); }},
-        {"icos_grid", [] { return std::make_unique<IcosGridModule>(); }},
-        {"potential", [] { return std::make_unique<PotentialModule>(); }},
-        {"gradient",  [] { return std::make_unique<GradientModule>(); }},
-        {"output",        [] { return std::make_unique<OutputModule>(); }},
+        {"grid",         [] { return std::make_unique<GridModule>(); }},
+        {"latlon_grid",  [] { return std::make_unique<LatLonGridModule>(); }},
+        {"icos_grid",    [] { return std::make_unique<IcosGridModule>(); }},
+        {"potential",    [] { return std::make_unique<PotentialModule>(); }},
+        {"gradient",        [] { return std::make_unique<GradientModule>(); }},
+        {"output",          [] { return std::make_unique<OutputModule>(); }},
         {"initial_conds",   [] { return std::make_unique<InitialCondsModule>(); }},
         {"exact_potential", [] { return std::make_unique<ExactPotentialModule>(); }},
         // {"my_module", [] { return std::make_unique<MyModule>(); }},

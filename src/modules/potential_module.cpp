@@ -20,7 +20,6 @@ static double green_function(double xs, double ys, double zs,
     // cos(gamma) angle between r_s and r_t
     const double cos_gamma = (1 / (rs * rt)) * (xs*xt + ys*yt + zs*zt);
 
-    //return 1.0;
     return (2 / r) - (std::log(1 + r - rt * cos_gamma) - std::log((1 - cos_gamma) * rs));
 }
 
