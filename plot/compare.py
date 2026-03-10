@@ -175,6 +175,11 @@ def convergence_data(data_dir: str) -> list[dict]:
 
         exact    = load_grid(exact_path)
         computed = load_grid(recon_path)
+        if exact.n != computed.n:
+            print(f"  warning: skipping tag={tag} — "
+                  f"exact has {exact.n} pts, reconstruction has {computed.n} pts "
+                  f"(stale or mismatched files)")
+            continue
         dev      = compute_deviation(exact, computed)
         stats    = deviation_stats(dev, exact.area)
         results.append({"tag": tag, "n": exact.n, **stats})
@@ -213,7 +218,7 @@ def plot_convergence(data_dir: str,
 
     # Reference slopes anchored at the first data point
     n0 = ns[0]
-    for exp, label in [(-0.5, r"$O(N^{-1/2})$"), (-1.0, r"$O(N^{-1})$")]:
+    for exp, label in [(-0.5, r"$O(N^{-1/2})$")]: #, (-1.0, r"$O(N^{-1})$")
         ref = linfs[0] * (ns / n0) ** exp
         ax.loglog(ns, ref, "--", color="gray", linewidth=0.8, label=label)
 
