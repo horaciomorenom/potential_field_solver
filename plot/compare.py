@@ -90,7 +90,6 @@ def plot_deviation_3d(exact: GridData, computed: GridData,
             f"$L_\\infty$={stats['l_inf']:.2e}   "
             f"$L_2$={stats['l2']:.2e}"
         ),
-        fontsize=10,
     )
     _style_sphere_axes(ax)
     return fig, ax, dev
@@ -152,7 +151,6 @@ def plot_deviation_2d(exact: GridData, computed: GridData,
             f"$L_\\infty$={stats['l_inf']:.2e}   "
             f"$L_2$={stats['l2']:.2e}"
         ),
-        fontsize=10,
     )
     return fig, ax, dev
 

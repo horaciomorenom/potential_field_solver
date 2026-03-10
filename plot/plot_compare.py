@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from loader import load_grid
 from compare import plot_deviation_3d, plot_deviation_2d, deviation_stats, compute_deviation
+from style import apply_style, SAVEFIG_KW
 
 
 def parse_args():
@@ -38,6 +39,7 @@ def parse_args():
 
 
 def main():
+    apply_style()
     args = parse_args()
 
     print(f"Loading exact:    {args.exact}")
@@ -63,7 +65,7 @@ def main():
         fig, ax, _ = plot_deviation_3d(exact, computed, cmap=args.cmap)
 
     if args.save:
-        fig.savefig(args.save, dpi=150, bbox_inches="tight")
+        fig.savefig(args.save, **SAVEFIG_KW)
         print(f"\nSaved to {args.save}")
     else:
         plt.show()

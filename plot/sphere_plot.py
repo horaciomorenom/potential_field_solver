@@ -163,7 +163,7 @@ def plot_grid_3d(data: GridData,
 
     ax.scatter(data.x, data.y, data.z, s=point_size, c=color, depthshade=True)
 
-    ax.set_title(f"{title}\n({data.n} points)", fontsize=11)
+    ax.set_title(f"{title}\n({data.n} points)")
     _style_sphere_axes(ax)
     return fig, ax
 
@@ -202,8 +202,7 @@ def plot_field_3d(data: GridData,
                     cmap=cmap, depthshade=True)
     fig.colorbar(sc, ax=ax, shrink=0.6, pad=0.1, label=field)
 
-    ax.set_title(title or f"{field} on icosahedral grid\n({data.n} points)",
-                 fontsize=11)
+    ax.set_title(title or f"{field} on icosahedral grid\n({data.n} points)")
     _style_sphere_axes(ax)
     return fig, ax
 
@@ -266,8 +265,7 @@ def plot_field_2d(data: GridData,
     fig.colorbar(tc, ax=ax, label=field, shrink=0.8, pad=0.02)
 
     proj_label = projection if projected else "lat/lon"
-    ax.set_title(title or f"{field} — {proj_label} projection\n({data.n} points)",
-                 fontsize=11)
+    ax.set_title(title or f"{field} — {proj_label} projection\n({data.n} points)")
     return fig, ax
 
 

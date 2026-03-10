@@ -21,6 +21,9 @@ import sys
 import matplotlib.pyplot as plt
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(__file__))
+from style import apply_style, SAVEFIG_KW
+
 
 # ---------------------------------------------------------------------------
 # run_info.txt helpers
@@ -168,7 +171,7 @@ def plot_timing(data_dir: str, title: str = None, filter_modules=None,
             ax.grid(True, which="both", alpha=0.3)
 
         if title:
-            fig.suptitle(title, fontsize=13, fontweight="bold")
+            fig.suptitle(title)
         fig.tight_layout()
         return fig, axes, rows
 
@@ -214,7 +217,7 @@ def plot_timing(data_dir: str, title: str = None, filter_modules=None,
     ax.grid(True, axis="y", alpha=0.3)
 
     if title:
-        fig.suptitle(title, fontsize=13, fontweight="bold")
+        fig.suptitle(title)
 
     fig.tight_layout()
     return fig, axes, rows
@@ -236,6 +239,7 @@ def parse_args():
 
 
 def main():
+    apply_style()
     args = parse_args()
 
     info = _read_run_info(args.data_dir)
@@ -269,7 +273,7 @@ def main():
 
     if args.save:
         os.makedirs(os.path.dirname(args.save) or ".", exist_ok=True)
-        fig.savefig(args.save, dpi=150, bbox_inches="tight")
+        fig.savefig(args.save, **SAVEFIG_KW)
         print(f"\nSaved to {args.save}")
     else:
         plt.show()

@@ -25,6 +25,7 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(__file__))
 from compare import convergence_data
+from style import apply_style, SAVEFIG_KW
 
 
 # ---------------------------------------------------------------------------
@@ -42,10 +43,6 @@ IC_LABELS = {
     "shifted_dipole":   "shifted dipole",
     "tilted_dipole":    "tilted dipole",
 }
-
-# Colour cycle: one colour per series, consistent across both axes
-COLORS = plt.rcParams["axes.prop_cycle"].by_key()["color"]
-
 
 def _read_run_info(results_dir: str) -> dict:
     path = os.path.join(results_dir, "run_info.txt")
@@ -123,6 +120,7 @@ def _has_csvs(directory: str) -> bool:
 # ---------------------------------------------------------------------------
 
 def plot_superimposed(base_dir: str, save_path: str | None = None):
+    colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
     series_list = _collect_series(base_dir)
     if not series_list:
         print(f"No results found under '{base_dir}'", file=sys.stderr)
@@ -133,7 +131,7 @@ def plot_superimposed(base_dir: str, save_path: str | None = None):
     ref_ns = ref_val = None  # anchor for the reference line
 
     for idx, series in enumerate(series_list):
-        color = COLORS[idx % len(COLORS)]
+        color = colors[idx % len(colors)]
         results = series["results"]
         label = _series_label(series["info"], series["name"])
 
@@ -167,11 +165,11 @@ def plot_superimposed(base_dir: str, save_path: str | None = None):
         ax.grid(True, which="both", linewidth=0.4, alpha=0.5)
 
     infos = [s["info"] for s in series_list]
-    fig.suptitle(_figure_title(base_dir, infos), fontsize=13)
+    fig.suptitle(_figure_title(base_dir, infos))
     fig.tight_layout()
 
     if save_path:
-        fig.savefig(save_path, dpi=150, bbox_inches="tight")
+        fig.savefig(save_path, **SAVEFIG_KW)
         print(f"Saved to {save_path}")
     else:
         plt.show()
@@ -182,6 +180,7 @@ def plot_superimposed(base_dir: str, save_path: str | None = None):
 # ---------------------------------------------------------------------------
 
 def main():
+    apply_style()
     p = argparse.ArgumentParser(
         description="Superimpose convergence curves for multiple grid types."
     )

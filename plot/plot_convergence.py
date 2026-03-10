@@ -20,6 +20,7 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.dirname(__file__))
 
 from compare import convergence_data, plot_convergence
+from style import apply_style, SAVEFIG_KW
 
 
 # ---------------------------------------------------------------------------
@@ -86,6 +87,7 @@ def parse_args():
 
 
 def main():
+    apply_style()
     args = parse_args()
 
     info  = _read_run_info(args.data_dir)
@@ -99,7 +101,7 @@ def main():
         print(f"{r['tag']:<12} {r['n']:>10} {r['l_inf']:>12.4e} {r['l2']:>12.4e}")
 
     if args.save:
-        fig.savefig(args.save, dpi=150, bbox_inches="tight")
+        fig.savefig(args.save, **SAVEFIG_KW)
         print(f"\nSaved to {args.save}")
     else:
         plt.show()

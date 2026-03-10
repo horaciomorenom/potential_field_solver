@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from loader import load_grid
 from sphere_plot import plot_grid_3d, plot_field_3d, plot_field_2d
+from style import apply_style, SAVEFIG_KW
 
 
 def parse_args():
@@ -42,6 +43,7 @@ def parse_args():
 
 
 def main():
+    apply_style()
     args = parse_args()
 
     print(f"Loading {args.csv} …")
@@ -65,7 +67,7 @@ def main():
             fig, ax = plot_grid_3d(data)
 
     if args.save:
-        fig.savefig(args.save, dpi=150, bbox_inches="tight")
+        fig.savefig(args.save, **SAVEFIG_KW)
         print(f"Saved to {args.save}")
     else:
         plt.show()
