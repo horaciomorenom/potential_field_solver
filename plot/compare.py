@@ -13,10 +13,14 @@ except ImportError:
 
 try:
     from .sphere_plot import (plot_sphere_wireframe, _style_sphere_axes,
-                               _make_ax, _make_ax_2d, _build_ll_triangulation)
+                               _make_ax, _make_ax_2d,
+                               _build_ll_triangulation,
+                               _interp_to_regular_grid)
 except ImportError:
     from sphere_plot import (plot_sphere_wireframe, _style_sphere_axes,
-                              _make_ax, _make_ax_2d, _build_ll_triangulation)
+                              _make_ax, _make_ax_2d,
+                              _build_ll_triangulation,
+                              _interp_to_regular_grid)
 
 
 # ---------------------------------------------------------------------------
@@ -96,9 +100,14 @@ def plot_deviation_2d(exact: GridData, computed: GridData,
                       cmap: str = "RdBu_r",
                       levels: int = 20,
                       title: str | None = None,
+                      projection: str = "latlon",
                       ax=None):
     """
     Filled-contour lat/lon map of (computed - exact) potential.
+
+    Parameters
+    ----------
+    projection : "latlon" (equirectangular), "mollweide", or "hammer"
 
     Returns
     -------
@@ -108,30 +117,38 @@ def plot_deviation_2d(exact: GridData, computed: GridData,
         raise ValueError("--view 2d requires a spherical grid (z != 0).")
 
     dev = compute_deviation(exact, computed)
-    fig, ax = _make_ax_2d(ax)
+    projected = projection in ("mollweide", "hammer")
+    fig, ax = _make_ax_2d(ax, projection=projection if projected else None)
 
     lon = np.degrees(np.arctan2(exact.y, exact.x))
     lat = np.degrees(np.arcsin(np.clip(exact.z, -1.0, 1.0)))
+    tri, dev_aug = _build_ll_triangulation(lon, lat, dev)
 
     vmax = np.max(np.abs(dev))
-    tri, dev_aug = _build_ll_triangulation(lon, lat, dev)
-    tc = ax.tricontourf(tri, dev_aug, levels=levels,
-                        cmap=cmap, vmin=-vmax, vmax=vmax)
+    if projected:
+        lon_g, lat_g, z_g = _interp_to_regular_grid(tri, dev_aug)
+        tc = ax.pcolormesh(lon_g, lat_g, z_g, cmap=cmap, shading="gouraud",
+                           vmin=-vmax, vmax=vmax)
+        ax.grid(True)
+    else:
+        tc = ax.tricontourf(tri, dev_aug, levels=levels,
+                            cmap=cmap, vmin=-vmax, vmax=vmax)
+        ax.set_xlim(-180, 180)
+        ax.set_ylim(-90, 90)
+        ax.set_xticks(range(-180, 181, 60))
+        ax.set_yticks(range(-90, 91, 30))
+        ax.set_xlabel("longitude (°)")
+        ax.set_ylabel("latitude (°)")
+        ax.grid(linewidth=0.4, color="gray", alpha=0.5)
+
     fig.colorbar(tc, ax=ax, shrink=0.8, pad=0.02,
                  label=r"$\Psi_\mathrm{computed} - \Psi_\mathrm{exact}$")
 
-    ax.set_xlim(-180, 180)
-    ax.set_ylim(-90, 90)
-    ax.set_xticks(range(-180, 181, 60))
-    ax.set_yticks(range(-90, 91, 30))
-    ax.set_xlabel("longitude (°)")
-    ax.set_ylabel("latitude (°)")
-    ax.grid(linewidth=0.4, color="gray", alpha=0.5)
-
     stats = deviation_stats(dev, exact.area)
+    proj_label = projection if projected else "lat/lon"
     ax.set_title(
         title or (
-            f"Potential deviation — lat/lon  ({exact.n} pts)\n"
+            f"Potential deviation — {proj_label}  ({exact.n} pts)\n"
             f"$L_\\infty$={stats['l_inf']:.2e}   "
             f"$L_2$={stats['l2']:.2e}"
         ),

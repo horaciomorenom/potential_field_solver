@@ -29,6 +29,9 @@ def parse_args():
                    help="Matplotlib colormap (default: RdBu_r)")
     p.add_argument("--levels", type=int, default=20,
                    help="Contour levels for --view 2d (default: 20)")
+    p.add_argument("--projection", default="latlon",
+                   choices=["latlon", "mollweide", "hammer"],
+                   help="Map projection for --view 2d (default: latlon)")
     p.add_argument("--save",   default=None, metavar="FILE",
                    help="Save figure to FILE instead of showing it")
     return p.parse_args()
@@ -54,7 +57,8 @@ def main():
 
     if args.view == "2d":
         fig, ax, _ = plot_deviation_2d(exact, computed,
-                                       cmap=args.cmap, levels=args.levels)
+                                       cmap=args.cmap, levels=args.levels,
+                                       projection=args.projection)
     else:
         fig, ax, _ = plot_deviation_3d(exact, computed, cmap=args.cmap)
 

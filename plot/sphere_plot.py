@@ -29,6 +29,11 @@ def _build_ll_triangulation(lon, lat, values):
        antimeridian-crossing triangles without accidentally removing
        wide-longitude triangles that legitimately cover the polar caps.
 
+    Parameters
+    ----------
+    lon, lat : arrays in degrees
+    values   : scalar field values
+
     Returns
     -------
     tri        : mtri.Triangulation (with mask applied)
@@ -57,6 +62,37 @@ def _build_ll_triangulation(lon, lat, values):
     return tri, val_aug
 
 
+def _interp_to_regular_grid(tri, values, nlon=361, nlat=181):
+    """
+    Interpolate a triangulated scalar field onto a regular lon/lat grid.
+
+    Uses the *degree-space* triangulation built by `_build_ll_triangulation`
+    and returns radian-valued meshgrids suitable for projected axes.
+
+    Parameters
+    ----------
+    tri    : mtri.Triangulation  (in degrees, with seam mask)
+    values : 1-D values array matching *tri*
+    nlon   : number of longitude samples
+    nlat   : number of latitude samples
+
+    Returns
+    -------
+    lon_grid, lat_grid : 2-D arrays in **radians**
+    z_grid             : 2-D interpolated values (NaN outside convex hull)
+    """
+    lon1d = np.linspace(-180, 180, nlon)
+    lat1d = np.linspace(-90, 90, nlat)
+    lon_grid_deg, lat_grid_deg = np.meshgrid(lon1d, lat1d)
+
+    interp = mtri.LinearTriInterpolator(tri, values)
+    z_grid = interp(lon_grid_deg, lat_grid_deg)
+
+    lon_grid_rad = np.deg2rad(lon_grid_deg)
+    lat_grid_rad = np.deg2rad(lat_grid_deg)
+    return lon_grid_rad, lat_grid_rad, z_grid
+
+
 def _make_ax(ax, figsize=(8, 7)):
     """Return an existing Axes3D or create one."""
     if ax is not None:
@@ -65,10 +101,20 @@ def _make_ax(ax, figsize=(8, 7)):
     return fig, fig.add_subplot(111, projection="3d")
 
 
-def _make_ax_2d(ax, figsize=(10, 5)):
-    """Return an existing 2D Axes or create one."""
+def _make_ax_2d(ax, figsize=(10, 5), projection=None):
+    """Return an existing 2D Axes or create one.
+
+    Parameters
+    ----------
+    projection : None, "mollweide", or "hammer"
+        When set, the axes use the corresponding matplotlib projection.
+    """
     if ax is not None:
         return ax.get_figure(), ax
+    if projection in ("mollweide", "hammer"):
+        fig = plt.figure(figsize=figsize)
+        ax = fig.add_subplot(111, projection=projection)
+        return fig, ax
     fig, ax = plt.subplots(figsize=figsize)
     return fig, ax
 
@@ -167,6 +213,7 @@ def plot_field_2d(data: GridData,
                   cmap: str = "RdBu_r",
                   levels: int = 20,
                   title: str | None = None,
+                  projection: str = "latlon",
                   ax=None):
     """
     Plot a scalar field on the sphere as a filled-contour lat/lon map.
@@ -177,12 +224,13 @@ def plot_field_2d(data: GridData,
 
     Parameters
     ----------
-    data   : GridData from loader.load_grid()
-    field  : field name to plot ('potential', 'area', 'grad_r', …)
-    cmap   : matplotlib colormap
-    levels : number of contour levels
-    title  : axes title (defaults to field name)
-    ax     : existing 2D Axes to draw into (creates one if None)
+    data       : GridData from loader.load_grid()
+    field      : field name to plot ('potential', 'area', 'grad_r', …)
+    cmap       : matplotlib colormap
+    levels     : number of contour levels
+    title      : axes title (defaults to field name)
+    projection : "latlon" (equirectangular), "mollweide", or "hammer"
+    ax         : existing 2D Axes to draw into (creates one if None)
 
     Returns
     -------
@@ -194,23 +242,31 @@ def plot_field_2d(data: GridData,
             "Use 'icos_grid' in your namelist instead of 'grid'."
         )
 
-    fig, ax = _make_ax_2d(ax)
+    projected = projection in ("mollweide", "hammer")
+    fig, ax = _make_ax_2d(ax, projection=projection if projected else None)
 
     lon = np.degrees(np.arctan2(data.y, data.x))            # [-180, 180]
     lat = np.degrees(np.arcsin(np.clip(data.z, -1.0, 1.0))) # [ -90,  90]
-
     tri, values = _build_ll_triangulation(lon, lat, data.field(field))
-    tc = ax.tricontourf(tri, values, levels=levels, cmap=cmap)
+
+    if projected:
+        lon_g, lat_g, z_g = _interp_to_regular_grid(tri, values)
+        tc = ax.pcolormesh(lon_g, lat_g, z_g, cmap=cmap, shading="gouraud")
+        ax.grid(True)
+    else:
+        tc = ax.tricontourf(tri, values, levels=levels, cmap=cmap)
+        ax.set_xlim(-180, 180)
+        ax.set_ylim(-90, 90)
+        ax.set_xticks(range(-180, 181, 60))
+        ax.set_yticks(range(-90, 91, 30))
+        ax.set_xlabel("longitude (°)")
+        ax.set_ylabel("latitude (°)")
+        ax.grid(linewidth=0.4, color="gray", alpha=0.5)
+
     fig.colorbar(tc, ax=ax, label=field, shrink=0.8, pad=0.02)
 
-    ax.set_xlim(-180, 180)
-    ax.set_ylim(-90, 90)
-    ax.set_xticks(range(-180, 181, 60))
-    ax.set_yticks(range(-90, 91, 30))
-    ax.set_xlabel("longitude (°)")
-    ax.set_ylabel("latitude (°)")
-    ax.grid(linewidth=0.4, color="gray", alpha=0.5)
-    ax.set_title(title or f"{field} — lat/lon projection\n({data.n} points)",
+    proj_label = projection if projected else "lat/lon"
+    ax.set_title(title or f"{field} — {proj_label} projection\n({data.n} points)",
                  fontsize=11)
     return fig, ax
 
