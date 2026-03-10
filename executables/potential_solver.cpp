@@ -10,6 +10,7 @@
 #include "modules/initial_conds_module.hpp"
 #include "modules/exact_potential_module.hpp"
 
+#include <chrono>
 #include <iostream>
 #include <memory>
 #include <unordered_map>
@@ -50,13 +51,23 @@ int main(int argc, char* argv[]) {
     auto factory = make_factory();
 
     // Run the pipeline in the order specified by "modules" in namelist.txt
+    auto total_start = std::chrono::high_resolution_clock::now();
+
     for (const auto& name : cfg.modules) {
         auto it = factory.find(name);
         if (it == factory.end())
             throw std::runtime_error("Unknown module: " + name);
-        std::cout << "[" << name << "]\n";
+        std::cout << "[" << name << "] ...";
+        auto mod_start = std::chrono::high_resolution_clock::now();
         it->second()->execute(cfg, state);
+        auto mod_end = std::chrono::high_resolution_clock::now();
+        std::chrono::duration<double, std::milli> mod_ms = mod_end - mod_start;
+        std::cout << " done in " << mod_ms.count() << " ms\n";
     }
+
+    auto total_end = std::chrono::high_resolution_clock::now();
+    std::chrono::duration<double, std::milli> total_ms = total_end - total_start;
+    std::cout << "\nTotal pipeline time: " << total_ms.count() << " ms\n";
 
     return 0;
 }
