@@ -9,10 +9,15 @@ add_library(PotentialFieldSolver
     modules/output_module.cpp
     modules/initial_conds_module.cpp
     modules/exact_potential_module.cpp
+    modules/magnetogram_module.cpp
     # Add new module .cpp files here
 )
+
+find_package(ZLIB REQUIRED)
 
 target_include_directories(PotentialFieldSolver PUBLIC
     ${CMAKE_SOURCE_DIR}/src/include
     ${CMAKE_BINARY_DIR}   # for config.h
 )
+
+target_link_libraries(PotentialFieldSolver PUBLIC ZLIB::ZLIB)

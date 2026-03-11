@@ -25,44 +25,13 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(__file__))
 from compare import convergence_data
+from metadata import read_run_info, GRID_LABELS_SHORT, IC_LABELS
 from style import apply_style, SAVEFIG_KW
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-GRID_LABELS = {
-    "icosahedral":       r"Icosahedral",
-    "uniform":           r"Lat-lon (uniform $\theta$)",
-    "uniform_cos_theta": r"Lat-lon (uniform $\cos\theta$)",
-}
-
-IC_LABELS = {
-    "dipole":           "dipole",
-    "shifted_dipole":   "shifted dipole",
-    "tilted_dipole":    "tilted dipole",
-}
-
-def _read_run_info(results_dir: str) -> dict:
-    path = os.path.join(results_dir, "run_info.txt")
-    info = {}
-    if not os.path.exists(path):
-        return info
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split(None, 1)
-            if len(parts) == 2:
-                info[parts[0]] = parts[1]
-    return info
 
 
 def _series_label(info: dict, fallback: str) -> str:
     raw = info.get("grid_type", "")
-    return GRID_LABELS.get(raw, raw) or fallback
+    return GRID_LABELS_SHORT.get(raw, raw) or fallback
 
 
 def _figure_title(base_dir: str, infos: list[dict]) -> str:
@@ -88,7 +57,7 @@ def _collect_series(base_dir: str) -> list[dict]:
 
     # Case 1: base_dir itself is a results dir (has reconstruction_*.csv)
     if _has_csvs(base_dir):
-        info = _read_run_info(base_dir)
+        info = read_run_info(base_dir)
         results = convergence_data(base_dir)
         series.append({"name": os.path.basename(base_dir), "info": info, "results": results})
         return series
@@ -100,7 +69,7 @@ def _collect_series(base_dir: str) -> list[dict]:
             continue
         results_dir = os.path.join(entry.path, "results")
         if _has_csvs(results_dir):
-            info = _read_run_info(results_dir)
+            info = read_run_info(results_dir)
             try:
                 results = convergence_data(results_dir)
             except FileNotFoundError:

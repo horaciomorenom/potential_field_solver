@@ -13,7 +13,10 @@ grid_type uniform   # uniform | icosahedral
 #   modules icos_grid potential output
 
 # Initial conditions: dipole, tilted_dipole
-initial_conditions dipole
+initial_conditions shifted_dipole
+
+# Integration method used by the potential module: direct_sum
+integration_method direct_sum
 
 # Solver parameters
 tolerance 1e-6

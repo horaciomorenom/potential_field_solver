@@ -32,46 +32,24 @@ static void ic_tilted_dipole(SimState& state, double tilt_deg = 45.0) {
 }
 
 // ---------------------------------------------------------------------------
-// grad_r = 1  everywhere
+// Shifted dipole: source at r0 = (1/2, 0, 0), moment m = z_hat.
+//
+// Scalar potential:  psi(r) = z / D^3,  D = |r - r0|
+// Radial field:      B_r = -d(psi)/dr
+//                       = z*(3*x*dx + 3*y^2 - D^2 + 3*z^2) / D^5
+// where dx = x - 1/2.
 // ---------------------------------------------------------------------------
-static void ic_uniform(SimState& state) {
-    for (int i = 0; i < state.point_count; ++i)
-        state.grad_r[i] = 1.0;
-}
-
-// ---------------------------------------------------------------------------
-// grad_r = exp(-alpha * (1 - z))   Gaussian blob centred at the north pole.
-// ---------------------------------------------------------------------------
-static void ic_gaussian(SimState& state, double alpha = 8.0) {
-    for (int i = 0; i < state.point_count; ++i)
-        state.grad_r[i] = std::exp(-alpha * (1.0 - state.z[i]));
-}
-
-// ---------------------------------------------------------------------------
-// Real spherical harmonic Y_4^3 (un-normalised):
-//   grad_r = x*(x^2 - 3*y^2)*z
-// ---------------------------------------------------------------------------
-static void ic_sh43(SimState& state) {
+static void ic_shifted_dipole(SimState& state) {
+    const double x0 = 0.5;
     for (int i = 0; i < state.point_count; ++i) {
-        double x = state.x[i], y = state.y[i], z = state.z[i];
-        state.grad_r[i] = x * (x*x - 3.0*y*y) * z;
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Rossby-Haurwitz wave 4:
-//   grad_r(lat, lon) = (2*pi/7)*sin(lat) + 30*sin(lat)*cos^4(lat)*cos(4*lon)
-// lat and lon derived from (x, y, z) on the unit sphere.
-// ---------------------------------------------------------------------------
-static void ic_rh4(SimState& state) {
-    for (int i = 0; i < state.point_count; ++i) {
-        double z   = state.z[i];
-        double lat = std::asin(std::max(-1.0, std::min(1.0, z)));
-        double lon = std::atan2(state.y[i], state.x[i]);
-        double cl  = std::cos(lat);
-        state.grad_r[i] =
-            (2.0 * M_PI / 7.0) * std::sin(lat)
-            + 30.0 * std::sin(lat) * cl*cl*cl*cl * std::cos(4.0 * lon);
+        const double x  = state.x[i];
+        const double y  = state.y[i];
+        const double z  = state.z[i];
+        const double dx = x - x0;
+        const double D2 = dx*dx + y*y + z*z;
+        const double D  = std::sqrt(D2);
+        const double D5 = D2 * D2 * D;
+        state.grad_r[i] = z * (3.0*x*dx + 3.0*y*y - D2 + 3.0*z*z) / D5;
     }
 }
 
@@ -83,12 +61,9 @@ void InitialCondsModule::execute(const RunConfig& cfg, SimState& state) {
 
     const std::string& ic = cfg.initial_conds;
 
-    if      (ic == "dipole")        ic_dipole(state);
-    else if (ic == "tilted_dipole") ic_tilted_dipole(state);
-    else if (ic == "uniform")       ic_uniform(state);
-    else if (ic == "gaussian")      ic_gaussian(state);
-    else if (ic == "sh43")          ic_sh43(state);
-    else if (ic == "rh4")           ic_rh4(state);
+    if      (ic == "dipole")         ic_dipole(state);
+    else if (ic == "tilted_dipole")  ic_tilted_dipole(state);
+    else if (ic == "shifted_dipole") ic_shifted_dipole(state);
     else
         throw std::runtime_error("Unknown initial_conditions: \"" + ic + "\"");
 }

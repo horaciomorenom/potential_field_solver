@@ -8,7 +8,7 @@
 grid_type uniform
 
 # Dipole initial condition (sets grad_r = 2*cos(theta))
-initial_conditions dipole
+initial_conditions shifted_dipole
 
 # Solver parameters (unused by exact_potential, kept for pipeline consistency)
 tolerance 1e-6

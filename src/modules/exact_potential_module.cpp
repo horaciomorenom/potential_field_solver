@@ -28,12 +28,29 @@ static void exact_tilted_dipole(SimState& state, double tilt_deg = 45.0) {
         state.potential[i] = st * state.x[i] + ct * state.z[i];
 }
 
+// ---------------------------------------------------------------------------
+// Scalar potential of a shifted dipole at r0 = (1/2, 0, 0), m = z_hat.
+//
+//   psi(r) = z / D^3,  D = |r - r0| = sqrt((x-1/2)^2 + y^2 + z^2)
+// ---------------------------------------------------------------------------
+static void exact_shifted_dipole(SimState& state) {
+    const double x0 = 0.5;
+    for (int i = 0; i < state.point_count; ++i) {
+        const double dx = state.x[i] - x0;
+        const double y  = state.y[i];
+        const double z  = state.z[i];
+        const double D  = std::sqrt(dx*dx + y*y + z*z);
+        state.potential[i] = z / (D * D * D);
+    }
+}
+
 void ExactPotentialModule::execute(const RunConfig& cfg, SimState& state) {
     const std::string& ic = cfg.initial_conds;
 
-    if      (ic == "dipole")        exact_dipole(state);
-    else if (ic == "tilted_dipole") exact_tilted_dipole(state);
+    if      (ic == "dipole")         exact_dipole(state);
+    else if (ic == "tilted_dipole")  exact_tilted_dipole(state);
+    else if (ic == "shifted_dipole") exact_shifted_dipole(state);
     else
         throw std::runtime_error(
-            "exact_potential only supports dipole / tilted_dipole, got: \"" + ic + "\"");
+            "exact_potential only supports dipole / tilted_dipole / shifted_dipole, got: \"" + ic + "\"");
 }

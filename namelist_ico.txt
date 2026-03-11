@@ -12,8 +12,11 @@ icos_levels 5
 # To run the icosahedral pipeline instead, change "modules" to:
 #   modules icos_grid potential output
 
-# Initial conditions: dipole, tilted_dipole
-initial_conditions dipole
+# Initial conditions: dipole, tilted_dipole, shifted_dipole
+initial_conditions shifted_dipole
+
+# Integration method used by the potential module: direct_sum
+integration_method direct_sum
 
 # Solver parameters
 tolerance 1e-6

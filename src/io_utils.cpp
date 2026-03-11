@@ -24,6 +24,7 @@ RunConfig read_namelist(const std::string& filename) {
         else if (key == "max_iterations")       { ss >> cfg.max_iterations; }
         else if (key == "write_output")         { std::string v; ss >> v; cfg.write_output = (v == "true"); }
         else if (key == "output_file")          { ss >> cfg.output_file; }
+        else if (key == "magnetogram_file")   { ss >> cfg.magnetogram_file; }
         else if (key == "modules") {
             std::string mod;
             while (ss >> mod) cfg.modules.push_back(mod);
