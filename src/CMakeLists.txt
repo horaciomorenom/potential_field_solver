@@ -10,6 +10,8 @@ add_library(PotentialFieldSolver
     modules/initial_conds_module.cpp
     modules/exact_potential_module.cpp
     modules/magnetogram_module.cpp
+    modules/magnetogram_interp_module.cpp
+    fits_utils.cpp
     # Add new module .cpp files here
 )
 

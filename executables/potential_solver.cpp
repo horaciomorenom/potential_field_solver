@@ -10,6 +10,7 @@
 #include "modules/initial_conds_module.hpp"
 #include "modules/exact_potential_module.hpp"
 #include "modules/magnetogram_module.hpp"
+#include "modules/magnetogram_interp_module.hpp"
 
 #include <chrono>
 #include <iostream>
@@ -37,7 +38,8 @@ static ModuleFactory make_factory() {
         {"output",          [] { return std::make_unique<OutputModule>(); }},
         {"initial_conds",   [] { return std::make_unique<InitialCondsModule>(); }},
         {"exact_potential", [] { return std::make_unique<ExactPotentialModule>(); }},
-        {"magnetogram",     [] { return std::make_unique<MagnetogramModule>(); }},
+        {"magnetogram",        [] { return std::make_unique<MagnetogramModule>(); }},
+        {"magnetogram_interp", [] { return std::make_unique<MagnetogramInterpModule>(); }},
         // {"my_module", [] { return std::make_unique<MyModule>(); }},
     };
 }

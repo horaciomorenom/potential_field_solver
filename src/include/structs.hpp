@@ -15,6 +15,7 @@ struct RunConfig {
     bool        write_output   = true;
     std::string output_file    = "results.csv";
     std::string magnetogram_file;     // path to gzipped FITS magnetogram
+    std::string interp_method;        // interpolation method: bilinear, conservative
     std::vector<std::string> modules; // pipeline execution order
 };
 
