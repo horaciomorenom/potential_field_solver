@@ -54,6 +54,25 @@ static void ic_shifted_dipole(SimState& state) {
 }
 
 // ---------------------------------------------------------------------------
+// Spherical harmonic Y_4^3: l = 4, m = 3.
+//
+// Real spherical harmonic:  Y_4^3 ∝ P_4^3(cos θ) cos(3φ)
+//   P_4^3(cos θ) ∝ cos θ sin³θ
+//   sin³θ cos(3φ) = x(x² − 3y²)        (Cartesian on the unit sphere)
+//
+// Radial field from an internal potential of degree l:
+//   B_r = (l+1) Y_l^m  →  B_r = 5 z x (x² − 3y²)
+// ---------------------------------------------------------------------------
+static void ic_y43(SimState& state) {
+    for (int i = 0; i < state.point_count; ++i) {
+        const double x = state.x[i];
+        const double y = state.y[i];
+        const double z = state.z[i];
+        state.grad_r[i] = 5.0 * z * x * (x * x - 3.0 * y * y);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Module entry point
 // ---------------------------------------------------------------------------
 void InitialCondsModule::execute(const RunConfig& cfg, SimState& state) {
@@ -64,6 +83,7 @@ void InitialCondsModule::execute(const RunConfig& cfg, SimState& state) {
     if      (ic == "dipole")         ic_dipole(state);
     else if (ic == "tilted_dipole")  ic_tilted_dipole(state);
     else if (ic == "shifted_dipole") ic_shifted_dipole(state);
+    else if (ic == "y43")            ic_y43(state);
     else
         throw std::runtime_error("Unknown initial_conditions: \"" + ic + "\"");
 }
