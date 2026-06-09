@@ -4,5 +4,5 @@
 // Writes SimState fields to a CSV file.
 class OutputModule : public SimModule {
 public:
-    void execute(const RunConfig& cfg, SimState& state) override;
+  void execute(const RunConfig &cfg, SimState &state) override;
 };

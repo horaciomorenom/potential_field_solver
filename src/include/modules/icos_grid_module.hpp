@@ -10,5 +10,5 @@
 //   levels=5 -> 2562 points
 class IcosGridModule : public SimModule {
 public:
-    void execute(const RunConfig& cfg, SimState& state) override;
+  void execute(const RunConfig &cfg, SimState &state) override;
 };

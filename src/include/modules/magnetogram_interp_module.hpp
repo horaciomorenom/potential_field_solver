@@ -9,5 +9,5 @@
 //   "conservative"  – first-order area-weighted conservative remapping
 class MagnetogramInterpModule : public SimModule {
 public:
-    void execute(const RunConfig& cfg, SimState& state) override;
+  void execute(const RunConfig &cfg, SimState &state) override;
 };

@@ -5,10 +5,10 @@
 //
 //   Psi(x) = 1/(4*pi) * integral_S  (d Psi / dn)(x')  G(x', x)  dS
 //
-// via a direct O(N^2) quadrature sum over the icosahedral grid vertices.
+// via a direct O(N^2) quadrature sum over the grid vertices.
 // The normal derivative d Psi / dn is taken from state.grad_r.
-// Replace green_function() in the .cpp with the actual kernel.
+// The kernel is implemented in green_function() in the .cpp.
 class PotentialModule : public SimModule {
 public:
-    void execute(const RunConfig& cfg, SimState& state) override;
+  void execute(const RunConfig &cfg, SimState &state) override;
 };

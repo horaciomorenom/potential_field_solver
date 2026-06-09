@@ -13,8 +13,8 @@
 // ---------------------------------------------------------------------------
 class SimModule {
 public:
-    virtual ~SimModule() = default;
+  virtual ~SimModule() = default;
 
-    // Called once per pipeline run. Reads/writes SimState in place.
-    virtual void execute(const RunConfig& cfg, SimState& state) = 0;
+  // Called once per pipeline run. Reads/writes SimState in place.
+  virtual void execute(const RunConfig &cfg, SimState &state) = 0;
 };

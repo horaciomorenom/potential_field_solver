@@ -8,8 +8,8 @@
 //
 // evaluated on the unit sphere (r = 1) with |m|/(4*pi) = 1.
 // Writes the result into state.potential.
-// Supports initial_conds: dipole, tilted_dipole.
+// Supports initial_conds: dipole, tilted_dipole, shifted_dipole.
 class ExactPotentialModule : public SimModule {
 public:
-    void execute(const RunConfig& cfg, SimState& state) override;
+  void execute(const RunConfig &cfg, SimState &state) override;
 };

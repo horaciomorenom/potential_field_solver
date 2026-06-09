@@ -1,5 +1,6 @@
 fast-sphere-sums/
 build/
+compile_commands.json
 __pycache__/
 *.pyc
 *.csv
