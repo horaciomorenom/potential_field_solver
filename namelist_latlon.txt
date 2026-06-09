@@ -28,5 +28,5 @@ modules latlon_grid initial_conds potential output
 
 # Output
 write_output true
-output_file resultss.csv
+output_file results.csv
  

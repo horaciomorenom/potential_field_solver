@@ -43,6 +43,7 @@ Every run is controlled by a plain-text namelist. Lines starting with `#` are co
 | `max_iterations` | int | 1000 | Maximum solver iterations |
 | `magnetogram_file` | string | — | Path to a gzipped FITS magnetogram |
 | `interp_method` | string | `bilinear` | Magnetogram remap method (`bilinear` \| `conservative`) |
+| `remove_monopole` | bool | `true` | Subtract the area-weighted mean B_r after loading a magnetogram (the Green's function assumes zero net signed flux) |
 | `write_output` | bool | true | Write results CSV |
 | `output_file` | string | `results.csv` | Output file path |
 | `modules` | list | — | Pipeline stages, space-separated, in execution order |
@@ -178,9 +179,19 @@ the two position vectors.
 Reads a gzipped FITS magnetogram (via `read_fits_gz`, `src/fits_utils.cpp`).
 The FITS data uses a Cylindrical Equal-Area (CEA) projection — uniform in
 sine-latitude — which maps 1:1 onto a `uniform_cos_theta` grid, so no
-interpolation is needed. This module builds the grid and copies each pixel
-directly into `grad_r` (reversing FITS south-to-north row order to the grid's
-north-to-south order). Grid dimensions come from the FITS header.
+interpolation is needed. This module builds the grid at the pixel centres
+(cell-centred in both directions: φ_j = (j+½)·Δφ, per CRPIX/CDELT in the
+FITS header) and copies each pixel directly into `grad_r` (reversing FITS
+south-to-north row order to the grid's north-to-south order). Grid dimensions
+come from the FITS header.
+
+Unless `remove_monopole false` is set, the area-weighted mean of B_r is
+subtracted after loading: real magnetograms carry a small net monopole flux,
+which violates the zero-net-flux assumption of the boundary-integral kernel.
+
+The FITS reader applies `BSCALE`/`BZERO` scaling, and replaces any non-finite
+pixels (NaN/Inf, common at the poles of synoptic maps) with 0, printing a
+warning with the count.
 
 ### Magnetogram interpolation (`magnetogram_interp` module)
 
@@ -191,6 +202,9 @@ module. Selected by `interp_method`:
   φ, clamped in cos θ.
 - `conservative`: first-order area-weighted remap that preserves total signed
   flux Σ(B_r·A); assigns each source pixel's flux to its nearest target vertex.
+
+Like the `magnetogram` module, it subtracts the area-weighted mean of B_r
+afterwards unless `remove_monopole false` is set.
 
 ### Exact potential (`exact_potential` module)
 
@@ -213,7 +227,7 @@ icos_levels 5
 grid_type icosahedral
 initial_conditions shifted_dipole
 modules icos_grid initial_conds potential output
-output_file resultss.csv
+output_file results.csv
 ```
 
 ```

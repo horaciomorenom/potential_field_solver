@@ -1,6 +1,8 @@
 #include "modules/magnetogram_module.hpp"
 #include "fits_utils.hpp"
+#include "sphere_utils.hpp"
 #include <cmath>
+#include <iostream>
 #include <stdexcept>
 
 // ---------------------------------------------------------------------------
@@ -10,6 +12,10 @@
 // The FITS data uses a Cylindrical Equal-Area (CEA) projection — uniform in
 // sine-latitude — which maps directly to uniform_cos_theta (sin(lat) =
 // cos(theta)), so no interpolation is needed: each pixel maps 1:1.
+//
+// Pixel centres are cell-centred in both directions (per CRPIX/CDELT in the
+// FITS header): phi_j = (j+0.5)*dphi, sin(lat)_i = -1 + (i+0.5)*d_cos.
+// The grid is built at exactly those centres.
 // ---------------------------------------------------------------------------
 
 void MagnetogramModule::execute(const RunConfig &cfg, SimState &state) {
@@ -45,7 +51,7 @@ void MagnetogramModule::execute(const RunConfig &cfg, SimState &state) {
     const int fits_row = Ntheta - 1 - i;
 
     for (int j = 0; j < Nphi; ++j) {
-      const double phi = j * dphi;
+      const double phi = (j + 0.5) * dphi;
       const int idx = i * Nphi + j;
 
       state.x[idx] = sin_theta * std::cos(phi);
@@ -56,5 +62,10 @@ void MagnetogramModule::execute(const RunConfig &cfg, SimState &state) {
       // Direct copy: FITS pixel → grad_r
       state.grad_r[idx] = img.pixels[fits_row * Nphi + j];
     }
+  }
+
+  if (cfg.remove_monopole) {
+    const double mean = subtract_area_weighted_mean(state.grad_r, state.areas);
+    std::cout << "removed net monopole (mean B_r = " << mean << ") ";
   }
 }

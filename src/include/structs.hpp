@@ -16,6 +16,9 @@ struct RunConfig {
   std::string output_file = "results.csv";
   std::string magnetogram_file; // path to gzipped FITS magnetogram
   std::string interp_method;    // interpolation method: bilinear, conservative
+  bool remove_monopole = true;  // subtract area-weighted mean B_r from
+                                // magnetogram data (Green's function assumes
+                                // zero net flux)
   std::vector<std::string> modules; // pipeline execution order
 };
 

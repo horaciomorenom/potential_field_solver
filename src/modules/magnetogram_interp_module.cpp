@@ -1,6 +1,8 @@
 #include "modules/magnetogram_interp_module.hpp"
 #include "fits_utils.hpp"
+#include "sphere_utils.hpp"
 #include <cmath>
+#include <iostream>
 #include <stdexcept>
 
 // ---------------------------------------------------------------------------
@@ -139,5 +141,10 @@ void MagnetogramInterpModule::execute(const RunConfig &cfg, SimState &state) {
   } else {
     throw std::runtime_error(
         "MagnetogramInterpModule: unknown interp_method: " + method);
+  }
+
+  if (cfg.remove_monopole) {
+    const double mean = subtract_area_weighted_mean(state.grad_r, state.areas);
+    std::cout << "removed net monopole (mean B_r = " << mean << ") ";
   }
 }

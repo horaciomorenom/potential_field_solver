@@ -1,5 +1,4 @@
 #include "modules/initial_conds_module.hpp"
-#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -60,8 +59,8 @@ static void ic_shifted_dipole(SimState &state) {
 //   P_4^3(cos θ) ∝ cos θ sin³θ
 //   sin³θ cos(3φ) = x(x² − 3y²)        (Cartesian on the unit sphere)
 //
-// Radial field from an internal potential of degree l:
-//   B_r = (l+1) Y_l^m  →  B_r = 5 z x (x² − 3y²)
+// Radial field at r = 1 for sources inside the sphere (psi ∝ Y_l^m / r^(l+1)):
+//   B_r = -d(psi)/dr = (l+1) Y_l^m  →  B_r = 5 z x (x² − 3y²)
 // ---------------------------------------------------------------------------
 static void ic_y43(SimState &state) {
   for (int i = 0; i < state.point_count; ++i) {

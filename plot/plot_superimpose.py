@@ -36,7 +36,8 @@ def _series_label(info: dict, fallback: str) -> str:
 
 def _figure_title(base_dir: str, infos: list[dict]) -> str:
     # Use IC from the first run_info that has it
-    ic_raw = next((i.get("initial_conditions", "") for i in infos if i), "")
+    ic_raw = next((i["initial_conditions"] for i in infos
+                   if i.get("initial_conditions")), "")
     ic_str = IC_LABELS.get(ic_raw, ic_raw)
     label = f" — {ic_str} IC" if ic_str else ""
     return f"Convergence{label}"

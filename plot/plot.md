@@ -15,7 +15,7 @@ Run the solver to produce a CSV, then pass it to the CLI:
 ```bash
 # build and run
 cmake -S . -B build && cmake --build build
-./build/executables/potential_solver namelist.txt
+./build/executables/potential_solver namelist_ico.txt
 
 # 3D scatter — plain grid points
 python plot/plot_grid.py results.csv
@@ -45,17 +45,17 @@ python plot/plot_grid.py results.csv --field potential --view 2d --save fig.png
 
 ```bash
 # generate ground-truth and computed results
-./build/executables/potential_solver namelist_exact.txt   # → results_exact.csv
-./build/executables/potential_solver namelist.txt         # → results.csv
+./build/executables/potential_solver namelist_exact_ico.txt   # → exact_5.csv
+./build/executables/potential_solver namelist_ico.txt         # → results.csv
 
 # 3D sphere scatter coloured by deviation
-python plot/plot_compare.py results_exact.csv results.csv
+python plot/plot_compare.py exact_5.csv results.csv
 
 # 2D lat/lon filled-contour map of deviation
-python plot/plot_compare.py results_exact.csv results.csv --view 2d
+python plot/plot_compare.py exact_5.csv results.csv --view 2d
 
 # save figure
-python plot/plot_compare.py results_exact.csv results.csv --view 2d --save deviation.png
+python plot/plot_compare.py exact_5.csv results.csv --view 2d --save deviation.png
 ```
 
 | Flag | Values | Default | Description |
@@ -134,7 +134,7 @@ plt.show()
 ```python
 from plot.compare import compute_deviation, deviation_stats, plot_deviation_3d, plot_deviation_2d
 
-exact    = load_grid("results_exact.csv")
+exact    = load_grid("exact_5.csv")
 computed = load_grid("results.csv")
 
 # point-wise array: computed.potential - exact.potential

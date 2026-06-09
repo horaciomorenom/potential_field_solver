@@ -2,6 +2,8 @@
 #include "sphere_utils.hpp"
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <string>
 
 // Returns the index of an already-created midpoint between vertices iv1 and
 // iv2, or -1 if it hasn't been created yet.
@@ -17,6 +19,9 @@ static int find_midpoint(const std::vector<std::array<int, 2>> &parents,
 
 void IcosGridModule::execute(const RunConfig &cfg, SimState &state) {
   const int levels = cfg.icos_levels;
+  if (levels < 1)
+    throw std::runtime_error("IcosGridModule: icos_levels must be >= 1, got " +
+                             std::to_string(levels));
   const int N = 10 * static_cast<int>(std::pow(4, levels - 1)) + 2;
   const int tri_count = 2 * (N - 2);
 

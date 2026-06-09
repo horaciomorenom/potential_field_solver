@@ -3,6 +3,10 @@
 
 magnetogram_file initial_data/cr2077.gz
 
+# Subtract the area-weighted mean B_r before solving (default true).
+# The boundary-integral Green's function assumes zero net signed flux.
+remove_monopole true
+
 # Solver parameters
 tolerance 1e-6
 max_iterations 1000

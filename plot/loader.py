@@ -7,14 +7,15 @@ class GridData:
 
     def __init__(self, path: str):
         raw = np.genfromtxt(path, delimiter=",", names=True)
-        self.x         = raw["x"]
-        self.y         = raw["y"]
-        self.z         = raw["z"]
-        self.area      = raw["area"]
-        self.potential  = raw["potential"]
-        self.grad_r     = raw["grad_r"]
-        self.grad_phi   = raw["grad_phi"]
-        self.grad_theta = raw["grad_theta"]
+        # atleast_1d: genfromtxt returns 0-d arrays for a single-row CSV
+        self.x         = np.atleast_1d(raw["x"])
+        self.y         = np.atleast_1d(raw["y"])
+        self.z         = np.atleast_1d(raw["z"])
+        self.area      = np.atleast_1d(raw["area"])
+        self.potential  = np.atleast_1d(raw["potential"])
+        self.grad_r     = np.atleast_1d(raw["grad_r"])
+        self.grad_phi   = np.atleast_1d(raw["grad_phi"])
+        self.grad_theta = np.atleast_1d(raw["grad_theta"])
         self.n         = len(self.x)
 
     def field(self, name: str) -> np.ndarray:

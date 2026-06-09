@@ -77,6 +77,8 @@ def plot_deviation_3d(exact: GridData, computed: GridData,
         plot_sphere_wireframe(ax)
 
     vmax = np.max(np.abs(dev))
+    if vmax == 0:          # identical fields: avoid vmin == vmax
+        vmax = 1.0
     sc = ax.scatter(exact.x, exact.y, exact.z,
                     s=point_size, c=dev,
                     cmap=cmap, vmin=-vmax, vmax=vmax, depthshade=True)
@@ -124,6 +126,8 @@ def plot_deviation_2d(exact: GridData, computed: GridData,
     tri, dev_aug = _build_ll_triangulation(lon, lat, dev)
 
     vmax = np.max(np.abs(dev))
+    if vmax == 0:          # identical fields: avoid vmin == vmax
+        vmax = 1.0
     if projected:
         lon_g, lat_g, z_g = _interp_to_regular_grid(tri, dev_aug)
         tc = ax.pcolormesh(lon_g, lat_g, z_g, cmap=cmap, shading="gouraud",

@@ -30,3 +30,18 @@ double sphere_tri_area(const std::vector<double> &p1,
              std::tan((s - c) / 2);
   return 4.0 * radius * radius * std::atan(std::sqrt(z));
 }
+
+double subtract_area_weighted_mean(std::vector<double> &values,
+                                   const std::vector<double> &areas) {
+  double sum = 0.0, total_area = 0.0;
+  for (size_t i = 0; i < values.size(); ++i) {
+    sum += values[i] * areas[i];
+    total_area += areas[i];
+  }
+  if (total_area <= 0.0)
+    return 0.0;
+  const double mean = sum / total_area;
+  for (auto &v : values)
+    v -= mean;
+  return mean;
+}

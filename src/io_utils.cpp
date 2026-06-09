@@ -3,6 +3,10 @@
 #include <sstream>
 #include <stdexcept>
 
+static bool parse_bool(const std::string &v) {
+  return v == "true" || v == "True" || v == "1";
+}
+
 RunConfig read_namelist(const std::string &filename) {
   RunConfig cfg;
   std::ifstream file(filename);
@@ -32,13 +36,17 @@ RunConfig read_namelist(const std::string &filename) {
     } else if (key == "write_output") {
       std::string v;
       ss >> v;
-      cfg.write_output = (v == "true");
+      cfg.write_output = parse_bool(v);
     } else if (key == "output_file") {
       ss >> cfg.output_file;
     } else if (key == "magnetogram_file") {
       ss >> cfg.magnetogram_file;
     } else if (key == "interp_method") {
       ss >> cfg.interp_method;
+    } else if (key == "remove_monopole") {
+      std::string v;
+      ss >> v;
+      cfg.remove_monopole = parse_bool(v);
     } else if (key == "modules") {
       std::string mod;
       while (ss >> mod)
