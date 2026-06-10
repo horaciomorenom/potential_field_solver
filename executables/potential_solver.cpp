@@ -8,6 +8,7 @@
 #include "modules/magnetogram_module.hpp"
 #include "modules/output_module.hpp"
 #include "modules/potential_module.hpp"
+#include "modules/tangential_field_module.hpp"
 #include "structs.hpp"
 
 #include <chrono>
@@ -41,6 +42,7 @@ static ModuleFactory make_factory() {
       {"magnetogram", [] { return std::make_unique<MagnetogramModule>(); }},
       {"magnetogram_interp",
        [] { return std::make_unique<MagnetogramInterpModule>(); }},
+      {"tangential_field", [] { return std::make_unique<TangentialFieldModule>(); }},
       // {"my_module", [] { return std::make_unique<MyModule>(); }},
   };
 }

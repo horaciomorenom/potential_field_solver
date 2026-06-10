@@ -1,0 +1,60 @@
+# AGENTS.md
+
+This file provides essential guidance for agents working with the potential_field_solver repository. It answers: "Would an agent likely miss this without help?"
+
+## Build Process
+- Use `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` then `cmake --build build`
+- Executable location: `build/executables/potential_solver`
+- Requires C++17 compiler and zlib library
+
+## Running the Solver
+- Run with: `./build/executables/potential_solver namelist_ico.txt` (or another namelist)
+- No default `namelist.txt` — must specify one of the provided examples:
+  - `namelist_ico.txt`
+  - `namelist_latlon.txt`
+  - `namelist_exact_ico.txt`
+  - `namelist_exact_latlon.txt`
+  - `namelist_magnetogram.txt`
+
+## Key Files
+- Main documentation: `docs.md`
+- Configuration files: `namelist_ico.txt`, `namelist_latlon.txt` etc.
+- Build directory: `build/` (contains artifacts and cache)
+
+## Agent Permissions
+The agent needs permissions to:
+- Read Python plotting scripts in `plot/`
+- Execute the solver with specific inputs
+- Access build artifacts and temporary files in `/private/tmp/pfs_check/**`
+
+## Pipeline Architecture
+- The pipeline is a linear sequence of modules defined by the `modules` key in namelist
+- Modules execute in order: grid creation → initial conditions → solve → output
+- Built-in modules include: `latlon_grid`, `icos_grid`, `initial_conds`, `magnetogram`, `potential`, `exact_potential`, `output`
+
+## Configuration Parameters
+- `point_count`: Target grid points (for lat-lon grids)
+- `grid_type`: Grid type — meaning depends on the grid module
+- `icos_levels`: Icosahedral refinement levels (10 × 4^(levels−1) + 2 points)
+- `initial_conditions`: Initial condition type (`dipole`, `tilted_dipole`, `shifted_dipole`, `y43`)
+- `tolerance`: Solver convergence tolerance
+- `max_iterations`: Maximum solver iterations
+- `magnetogram_file`: Path to gzipped FITS magnetogram
+- `interp_method`: Magnetogram remap method (`bilinear` | `conservative`)
+- `remove_monopole`: Boolean, subtracts area-weighted mean B_r after loading a magnetogram
+
+## Adding New Modules
+1. Create header and source files in `/src/include/modules/` and `/src/modules/`
+2. Add to `src/CMakeLists.txt`
+3. Register in factory (`executables/potential_solver.cpp`)
+4. Rebuild with `cmake --build build`
+
+## Adding New Parameters
+1. Add field with default value to `RunConfig` in `src/include/structs.hpp`
+2. Parse it in `src/io_utils.cpp` inside the `read_namelist` function
+3. Read `cfg.my_param` inside any module that needs it
+
+## Special Considerations
+- Magnetogram files must be gzipped FITS format with Cylindrical Equal-Area (CEA) projection
+- FITS reader applies BSCALE/BZERO scaling and replaces non-finite pixels with 0
+- The solver assumes zero net signed flux when subtracting monopole component
