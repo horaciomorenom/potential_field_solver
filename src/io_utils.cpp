@@ -27,8 +27,8 @@ RunConfig read_namelist(const std::string &filename) {
       ss >> cfg.grid_type;
     } else if (key == "icos_levels") {
       ss >> cfg.icos_levels;
-    } else if (key == "initial_conditions") {
-      ss >> cfg.initial_conds;
+    } else if (key == "boundary_conditions") {
+      ss >> cfg.boundary_conds;
     } else if (key == "tolerance") {
       ss >> cfg.tolerance;
     } else if (key == "max_iterations") {

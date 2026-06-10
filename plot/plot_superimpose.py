@@ -25,7 +25,7 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(__file__))
 from compare import convergence_data
-from metadata import read_run_info, GRID_LABELS_SHORT, IC_LABELS
+from metadata import read_run_info, GRID_LABELS_SHORT, BC_LABELS
 from style import apply_style, SAVEFIG_KW
 
 
@@ -35,11 +35,11 @@ def _series_label(info: dict, fallback: str) -> str:
 
 
 def _figure_title(base_dir: str, infos: list[dict]) -> str:
-    # Use IC from the first run_info that has it
-    ic_raw = next((i["initial_conditions"] for i in infos
-                   if i.get("initial_conditions")), "")
-    ic_str = IC_LABELS.get(ic_raw, ic_raw)
-    label = f" — {ic_str} IC" if ic_str else ""
+    # Use BC from the first run_info that has it
+    bc_raw = next((i["boundary_conditions"] for i in infos
+                   if i.get("boundary_conditions")), "")
+    bc_str = BC_LABELS.get(bc_raw, bc_raw)
+    label = f" — {bc_str} BC" if bc_str else ""
     return f"Convergence{label}"
 
 

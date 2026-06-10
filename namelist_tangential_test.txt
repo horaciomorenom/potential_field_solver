@@ -4,15 +4,15 @@
 point_count 162
 grid_type uniform   # uniform | uniform_cos_theta
 
-# Initial conditions: dipole, tilted_dipole, shifted_dipole, y43
-initial_conditions dipole
+# Boundary conditions: dipole, tilted_dipole, shifted_dipole, y43
+boundary_conditions dipole
 
 # Solver parameters  
 tolerance 1e-6
 max_iterations 1000
 
 # Pipeline modules to run (in order)
-modules latlon_grid initial_conds potential tangential_field output
+modules latlon_grid boundary_conds potential tangential_field output
 
 # Output
 write_output true

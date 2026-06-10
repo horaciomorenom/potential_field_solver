@@ -22,7 +22,7 @@ GRID_LABELS_SHORT = {
     "uniform_cos_theta": r"Lat-lon (uniform $\cos\theta$)",
 }
 
-IC_LABELS = {
+BC_LABELS = {
     "dipole":         "dipole",
     "shifted_dipole": "shifted dipole",
     "tilted_dipole":  "tilted dipole",
@@ -78,8 +78,8 @@ def build_title(info: dict, prefix: str, *, show_repeats: bool = False,
 
     grid_str = GRID_LABELS.get(info.get("grid_type", ""),
                                info.get("grid_type", ""))
-    ic_raw = info.get("initial_conditions", "")
-    ic_str = IC_LABELS.get(ic_raw, ic_raw)
+    bc_raw = info.get("boundary_conditions", "")
+    bc_str = BC_LABELS.get(bc_raw, bc_raw)
 
     if "levels" in info:
         count_str = f"{info['levels']} levels"
@@ -99,8 +99,8 @@ def build_title(info: dict, prefix: str, *, show_repeats: bool = False,
     if count_str:
         parts.append(count_str)
 
-    if ic_str:
-        parts.append(ic_str + " IC")
+    if bc_str:
+        parts.append(bc_str + " BC")
 
     if show_repeats:
         parts.append(f"{info.get('repeats', '?')} repeats")

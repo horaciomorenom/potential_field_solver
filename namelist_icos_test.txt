@@ -2,13 +2,13 @@
 icos_levels 3
 grid_type icosahedral
 
-initial_conditions dipole
+boundary_conditions dipole
 
 tolerance 1e-6
 max_iterations 1000
 
 # This should fail because tangential_field doesn't support icosahedral grids
-modules icos_grid initial_conds potential tangential_field output
+modules icos_grid boundary_conds potential tangential_field output
 
 write_output true
 output_file test_icos_fail.csv

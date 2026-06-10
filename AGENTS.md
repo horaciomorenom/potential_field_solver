@@ -29,14 +29,14 @@ The agent needs permissions to:
 
 ## Pipeline Architecture
 - The pipeline is a linear sequence of modules defined by the `modules` key in namelist
-- Modules execute in order: grid creation → initial conditions → solve → output
-- Built-in modules include: `latlon_grid`, `icos_grid`, `initial_conds`, `magnetogram`, `potential`, `exact_potential`, `output`
+- Modules execute in order: grid creation → boundary conditions → solve → output
+- Built-in modules include: `latlon_grid`, `icos_grid`, `boundary_conds`, `magnetogram`, `potential`, `exact_potential`, `output`
 
 ## Configuration Parameters
 - `point_count`: Target grid points (for lat-lon grids)
 - `grid_type`: Grid type — meaning depends on the grid module
 - `icos_levels`: Icosahedral refinement levels (10 × 4^(levels−1) + 2 points)
-- `initial_conditions`: Initial condition type (`dipole`, `tilted_dipole`, `shifted_dipole`, `y43`)
+- `boundary_conditions`: Boundary condition type (`dipole`, `tilted_dipole`, `shifted_dipole`, `y43`)
 - `tolerance`: Solver convergence tolerance
 - `max_iterations`: Maximum solver iterations
 - `magnetogram_file`: Path to gzipped FITS magnetogram

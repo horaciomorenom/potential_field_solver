@@ -1,5 +1,5 @@
 # Ground-truth namelist: computes the exact analytic scalar potential for
-# the configured initial_conditions (dipole / tilted_dipole / shifted_dipole)
+# the configured boundary_conditions (dipole / tilted_dipole / shifted_dipole)
 # directly from its closed-form formula on the unit sphere.
 # The output file is used as reference for Green's function reconstruction.
 
@@ -7,15 +7,15 @@
 icos_levels 5
 grid_type icosahedral
 
-# Initial condition (sets grad_r = B_r on the unit sphere)
-initial_conditions shifted_dipole
+# Boundary condition (sets grad_r = B_r on the unit sphere)
+boundary_conditions shifted_dipole
 
 # Solver parameters (unused by exact_potential, kept for pipeline consistency)
 tolerance 1e-6
 max_iterations 1000
 
 # Pipeline: build grid -> set grad_r -> compute exact psi -> write
-modules icos_grid initial_conds exact_potential output
+modules icos_grid boundary_conds exact_potential output
 
 # Output
 write_output true

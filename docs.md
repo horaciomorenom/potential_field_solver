@@ -38,7 +38,7 @@ Every run is controlled by a plain-text namelist. Lines starting with `#` are co
 | `point_count` | int | 256 | Target grid points (sizes the lat-lon grid) |
 | `grid_type` | string | `uniform` | Grid type — meaning depends on the grid module (see below) |
 | `icos_levels` | int | 3 | Icosahedral refinement levels (see below) |
-| `initial_conditions` | string | `dipole` | Initial condition type (see below) |
+| `boundary_conditions` | string | `dipole` | Boundary condition type (see below) |
 | `tolerance` | double | 1e-6 | Solver convergence tolerance |
 | `max_iterations` | int | 1000 | Maximum solver iterations |
 | `magnetogram_file` | string | — | Path to a gzipped FITS magnetogram |
@@ -95,7 +95,7 @@ struct RunConfig {
     int point_count = 256;
     std::string grid_type = "uniform";
     int icos_levels = 3;
-    std::string initial_conds = "dipole";   // key is "initial_conditions"
+    std::string boundary_conds = "dipole";   // key is "boundary_conditions"
     double tolerance = 1e-6;
     int max_iterations = 1000;
     bool write_output = true;
@@ -137,16 +137,16 @@ struct SimState {
 |---|---|---|
 | `latlon_grid` | `LatLonGridModule` | 2D latitude-longitude grid on the unit sphere, fills `x y z areas` |
 | `icos_grid` | `IcosGridModule` | Icosahedral grid on the unit sphere, fills `x y z areas` |
-| `initial_conds` | `InitialCondsModule` | Sets `grad_r` from an analytic initial condition (see below) |
+| `boundary_conds` | `BoundaryCondsModule` | Sets `grad_r` from an analytic boundary condition (see below) |
 | `magnetogram` | `MagnetogramModule` | Reads a gzipped FITS magnetogram, builds a matching equal-area grid **and** sets `grad_r` in one step |
 | `magnetogram_interp` | `MagnetogramInterpModule` | Remaps a FITS magnetogram onto the existing grid (`bilinear` or `conservative`) |
 | `potential` | `PotentialModule` | Evaluates the boundary integral Ψ = 1/(4π) Σ (∂Ψ/∂n) G dS via direct quadrature |
 | `exact_potential` | `ExactPotentialModule` | Sets `potential` from an analytic formula (ground-truth reference) |
 | `output` | `OutputModule` | Writes all fields to CSV |
 
-### Initial conditions (`initial_conditions` key)
+### Boundary conditions (`boundary_conditions` key)
 
-Set by `InitialCondsModule`. All conditions set `grad_r` = the radial component of the magnetic field B_r = −∂ψ/∂r on the unit sphere.
+Set by `BoundaryCondsModule`. All conditions set `grad_r` = the radial component of the magnetic field B_r = −∂ψ/∂r on the unit sphere.
 
 | Value | Formula for `grad_r` |
 |---|---|
@@ -155,7 +155,7 @@ Set by `InitialCondsModule`. All conditions set `grad_r` = the radial component 
 | `shifted_dipole` | source at r₀ = (½, 0, 0), m = ẑ:  z·(3x·dx + 3y² − D² + 3z²)/D⁵, dx = x−½, D = \|r−r₀\| |
 | `y43` | 5·z·x(x²−3y²) — radial field of the real spherical harmonic Y₄³ (B_r = (l+1)Y, l = 4) |
 
-Any other value throws `Unknown initial_conditions`.
+Any other value throws `Unknown boundary_conditions`.
 
 ### Boundary integral (`potential` module)
 
@@ -211,7 +211,7 @@ afterwards unless `remove_monopole false` is set.
 Evaluates a scalar potential directly from an analytic formula. Writes into
 `state.potential`. Used to generate ground-truth reference output.
 
-| `initial_conditions` | Formula for `potential` |
+| `boundary_conditions` | Formula for `potential` |
 |---|---|
 | `dipole` | cos θ = z |
 | `tilted_dipole` | x sin α + z cos α, α = 45° |
@@ -225,8 +225,8 @@ Any other value throws (only the three above are supported).
 # Icosahedral sphere pipeline — boundary integral solver (namelist_ico.txt)
 icos_levels 5
 grid_type icosahedral
-initial_conditions shifted_dipole
-modules icos_grid initial_conds potential output
+boundary_conditions shifted_dipole
+modules icos_grid boundary_conds potential output
 output_file results.csv
 ```
 
@@ -234,8 +234,8 @@ output_file results.csv
 # Ground-truth exact dipole potential (namelist_exact_ico.txt)
 icos_levels 5
 grid_type icosahedral
-initial_conditions shifted_dipole
-modules icos_grid initial_conds exact_potential output
+boundary_conditions shifted_dipole
+modules icos_grid boundary_conds exact_potential output
 output_file exact_5.csv
 ```
 
@@ -345,7 +345,7 @@ cmake --build build
 │   │       ├── base_module.hpp              # SimModule abstract base
 │   │       ├── latlon_grid_module.hpp       # lat-lon sphere grid
 │   │       ├── icos_grid_module.hpp         # icosahedral sphere grid
-│   │       ├── initial_conds_module.hpp     # sets grad_r from analytic IC
+│   │       ├── boundary_conds_module.hpp    # sets grad_r from analytic BC
 │   │       ├── magnetogram_module.hpp       # FITS magnetogram → grid + grad_r
 │   │       ├── magnetogram_interp_module.hpp# FITS magnetogram remap
 │   │       ├── potential_module.hpp         # boundary integral solver
@@ -357,7 +357,7 @@ cmake --build build
 │   └── modules/                     # all implementation files
 │       ├── latlon_grid_module.cpp
 │       ├── icos_grid_module.cpp
-│       ├── initial_conds_module.cpp
+│       ├── boundary_conds_module.cpp
 │       ├── magnetogram_module.cpp
 │       ├── magnetogram_interp_module.cpp
 │       ├── potential_module.cpp

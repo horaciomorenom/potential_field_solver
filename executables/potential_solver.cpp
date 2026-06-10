@@ -2,7 +2,7 @@
 #include "io_utils.hpp"
 #include "modules/exact_potential_module.hpp"
 #include "modules/icos_grid_module.hpp"
-#include "modules/initial_conds_module.hpp"
+#include "modules/boundary_conds_module.hpp"
 #include "modules/latlon_grid_module.hpp"
 #include "modules/magnetogram_interp_module.hpp"
 #include "modules/magnetogram_module.hpp"
@@ -36,7 +36,7 @@ static ModuleFactory make_factory() {
       {"icos_grid", [] { return std::make_unique<IcosGridModule>(); }},
       {"potential", [] { return std::make_unique<PotentialModule>(); }},
       {"output", [] { return std::make_unique<OutputModule>(); }},
-      {"initial_conds", [] { return std::make_unique<InitialCondsModule>(); }},
+      {"boundary_conds", [] { return std::make_unique<BoundaryCondsModule>(); }},
       {"exact_potential",
        [] { return std::make_unique<ExactPotentialModule>(); }},
       {"magnetogram", [] { return std::make_unique<MagnetogramModule>(); }},

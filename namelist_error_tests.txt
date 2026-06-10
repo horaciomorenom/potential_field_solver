@@ -3,15 +3,15 @@
 # Test 1: Invalid grid type (should reject)
 point_count 162
 grid_type invalid_grid_type
-initial_conditions dipole
-modules latlon_grid initial_conds potential tangential_field output
+boundary_conditions dipole
+modules latlon_grid boundary_conds potential tangential_field output
 write_output true
 output_file test_error_invalid_grid.csv
 
 # Test 2: Icosahedral grid usage (should be rejected by tangential field module)
 point_count 162
 grid_type icosahedral 
-initial_conditions dipole
-modules icos_grid initial_conds potential tangential_field output
+boundary_conditions dipole
+modules icos_grid boundary_conds potential tangential_field output
 write_output true
 output_file test_error_icos_grid.csv

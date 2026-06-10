@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run_diagnostics.sh — run convergence and generate all diagnostic plots
-# for a given initial-conditions directory.
+# for a given boundary-conditions directory.
 #
 # Usage:
 #   ./run_diagnostics.sh <max_levels> <grid_type> <base_dir>
@@ -8,7 +8,7 @@
 # Arguments:
 #   max_levels   highest refinement level to run (required)
 #   grid_type    grid type: ico | latlon_unif | latlon_cos (required)
-#   base_dir     base directory for this IC set, e.g. data/convergence/shifted_dipole
+#   base_dir     base directory for this BC set, e.g. data/convergence/shifted_dipole
 #
 # Creates:
 #   <base_dir>/results/   — CSV output from the solver

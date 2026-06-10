@@ -73,14 +73,14 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 # Run
 # ---------------------------------------------------------------------------
 
-# Extract initial_conditions from the reconstruction namelist
-IC=$(grep "^initial_conditions " "$NL_RECON" | awk '{print $2}')
+# Extract boundary_conditions from the reconstruction namelist
+BC=$(grep "^boundary_conditions " "$NL_RECON" | awk '{print $2}')
 
 # Write simulation metadata for plot_convergence.py
 cat > "$OUT_DIR/run_info.txt" << EOF
 grid_type $GRID_TYPE
 steps $MAX_STEPS
-initial_conditions ${IC:-dipole}
+boundary_conditions ${BC:-dipole}
 EOF
 
 echo "Solver:    $SOLVER"

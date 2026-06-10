@@ -9,7 +9,7 @@ struct RunConfig {
   int point_count = 256;
   std::string grid_type = "uniform";
   int icos_levels = 3; // refinement levels for icosahedral grid
-  std::string initial_conds = "dipole";
+  std::string boundary_conds = "dipole";
   double tolerance = 1e-6;
   int max_iterations = 1000;
   bool write_output = true;

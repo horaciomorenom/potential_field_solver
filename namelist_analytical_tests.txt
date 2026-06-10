@@ -3,8 +3,8 @@
 # Test case 1: Zero potential field (should yield zero gradients)
 point_count 162
 grid_type uniform
-initial_conditions dipole
-modules latlon_grid initial_conds potential tangential_field output
+boundary_conditions dipole
+modules latlon_grid boundary_conds potential tangential_field output
 write_output true
 output_file test_analytical_zero.csv
 

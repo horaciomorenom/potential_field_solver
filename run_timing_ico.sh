@@ -104,7 +104,7 @@ parse_module_names() {
 # ---------------------------------------------------------------------------
 
 # Extract metadata from the namelist
-IC=$(grep "^initial_conditions " "$NL_RECON" | awk '{print $2}')
+BC=$(grep "^boundary_conditions " "$NL_RECON" | awk '{print $2}')
 INTEGRATION=$(grep "^integration_method " "$NL_RECON" | awk '{print $2}')
 
 # Write simulation metadata
@@ -112,7 +112,7 @@ cat > "$OUT_DIR/run_info.txt" << EOF
 grid_type icosahedral
 levels $MAX_LEVELS
 repeats $N_REPEATS
-initial_conditions ${IC:-dipole}
+boundary_conditions ${BC:-dipole}
 integration_method ${INTEGRATION:-direct_sum}
 EOF
 

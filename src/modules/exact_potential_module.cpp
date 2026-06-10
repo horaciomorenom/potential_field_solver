@@ -45,16 +45,16 @@ static void exact_shifted_dipole(SimState &state) {
 }
 
 void ExactPotentialModule::execute(const RunConfig &cfg, SimState &state) {
-  const std::string &ic = cfg.initial_conds;
+  const std::string &bc = cfg.boundary_conds;
 
-  if (ic == "dipole")
+  if (bc == "dipole")
     exact_dipole(state);
-  else if (ic == "tilted_dipole")
+  else if (bc == "tilted_dipole")
     exact_tilted_dipole(state);
-  else if (ic == "shifted_dipole")
+  else if (bc == "shifted_dipole")
     exact_shifted_dipole(state);
   else
     throw std::runtime_error("exact_potential only supports dipole / "
                              "tilted_dipole / shifted_dipole, got: \"" +
-                             ic + "\"");
+                             bc + "\"");
 }

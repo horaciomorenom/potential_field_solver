@@ -5,7 +5,7 @@ add_library(PotentialFieldSolver
     modules/icos_grid_module.cpp
     modules/potential_module.cpp
     modules/output_module.cpp
-    modules/initial_conds_module.cpp
+    modules/boundary_conds_module.cpp
     modules/exact_potential_module.cpp
     modules/magnetogram_module.cpp
     modules/magnetogram_interp_module.cpp
