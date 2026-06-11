@@ -1,8 +1,8 @@
 #include "config.h"
 #include "io_utils.hpp"
+#include "modules/boundary_conds_module.hpp"
 #include "modules/exact_potential_module.hpp"
 #include "modules/icos_grid_module.hpp"
-#include "modules/boundary_conds_module.hpp"
 #include "modules/latlon_grid_module.hpp"
 #include "modules/magnetogram_interp_module.hpp"
 #include "modules/magnetogram_module.hpp"
@@ -36,13 +36,15 @@ static ModuleFactory make_factory() {
       {"icos_grid", [] { return std::make_unique<IcosGridModule>(); }},
       {"potential", [] { return std::make_unique<PotentialModule>(); }},
       {"output", [] { return std::make_unique<OutputModule>(); }},
-      {"boundary_conds", [] { return std::make_unique<BoundaryCondsModule>(); }},
+      {"boundary_conds",
+       [] { return std::make_unique<BoundaryCondsModule>(); }},
       {"exact_potential",
        [] { return std::make_unique<ExactPotentialModule>(); }},
       {"magnetogram", [] { return std::make_unique<MagnetogramModule>(); }},
       {"magnetogram_interp",
        [] { return std::make_unique<MagnetogramInterpModule>(); }},
-      {"tangential_field", [] { return std::make_unique<TangentialFieldModule>(); }},
+      {"tangential_field",
+       [] { return std::make_unique<TangentialFieldModule>(); }},
       // {"my_module", [] { return std::make_unique<MyModule>(); }},
   };
 }
