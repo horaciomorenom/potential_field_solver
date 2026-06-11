@@ -1,5 +1,6 @@
 fast-sphere-sums/
 build/
+.cache/
 compile_commands.json
 __pycache__/
 *.pyc

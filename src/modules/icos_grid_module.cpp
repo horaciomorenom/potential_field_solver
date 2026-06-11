@@ -2,6 +2,9 @@
 #include "sphere_utils.hpp"
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <filesystem>
+#include <iostream>
 #include <stdexcept>
 #include <string>
 
@@ -17,11 +20,96 @@ static int find_midpoint(const std::vector<std::array<int, 2>> &parents,
   return -1;
 }
 
+// Helper function to generate filename based on grid level
+static std::string get_grid_filename(int levels) {
+  return "grids/ico/ico_" + std::to_string(levels) + ".csv";
+}
+
+// Helper function to check if grid file exists
+static bool grid_file_exists(int levels) {
+  std::string filename = get_grid_filename(levels);
+  std::ifstream file(filename);
+  return file.good();
+}
+
+// Helper function to load precomputed grid from CSV
+static void load_precomputed_grid(int levels, SimState &state) {
+  std::string filename = get_grid_filename(levels);
+  std::ifstream file(filename);
+  if (!file.is_open()) {
+    throw std::runtime_error("Cannot open precomputed grid file: " + filename);
+  }
+
+  // Skip header line
+  std::string header;
+  std::getline(file, header);
+
+  // Read data
+  int point_count = 10 * static_cast<int>(std::pow(4, levels - 1)) + 2;
+  state.x.resize(point_count);
+  state.y.resize(point_count);
+  state.z.resize(point_count);
+  state.areas.resize(point_count);
+  
+  std::string line;
+  int i = 0;
+  while (std::getline(file, line) && i < point_count) {
+    // Parse CSV line: x,y,z,area
+    size_t pos1 = line.find(',');
+    size_t pos2 = line.find(',', pos1 + 1);
+    size_t pos3 = line.find(',', pos2 + 1);
+    
+    state.x[i] = std::stod(line.substr(0, pos1));
+    state.y[i] = std::stod(line.substr(pos1 + 1, pos2 - pos1 - 1));
+    state.z[i] = std::stod(line.substr(pos2 + 1, pos3 - pos2 - 1));
+    state.areas[i] = std::stod(line.substr(pos3 + 1));
+    i++;
+  }
+  
+  state.point_count = point_count;
+  // Initialize potential and gradient arrays
+  state.potential.assign(point_count, 0.0);
+  state.grad_r.assign(point_count, 0.0);
+  state.grad_phi.assign(point_count, 0.0);
+  state.grad_theta.assign(point_count, 0.0);
+}
+
+// Helper function to save computed grid to CSV
+static void save_computed_grid(int levels, const SimState &state) {
+  std::string filename = get_grid_filename(levels);
+  
+  // Create directory if it doesn't exist
+  auto parent = std::filesystem::path(filename).parent_path();
+  if (!parent.empty())
+    std::filesystem::create_directories(parent);
+  
+  std::ofstream file(filename);
+  if (!file.is_open()) {
+    throw std::runtime_error("Cannot open file for saving grid: " + filename);
+  }
+
+  // Write header
+  file << "x,y,z,area\n";
+  
+  // Write data
+  for (int i = 0; i < state.point_count; ++i) {
+    file << state.x[i] << "," << state.y[i] << "," << state.z[i] << "," << state.areas[i] << "\n";
+  }
+}
+
 void IcosGridModule::execute(const RunConfig &cfg, SimState &state) {
   const int levels = cfg.icos_levels;
   if (levels < 1)
     throw std::runtime_error("IcosGridModule: icos_levels must be >= 1, got " +
                              std::to_string(levels));
+  
+  // Check if precomputed grid exists
+  if (grid_file_exists(levels)) {
+    std::cout << "Loading precomputed grid for level " << levels << "...\n";
+    load_precomputed_grid(levels, state);
+    return;
+  }
+
   const int N = 10 * static_cast<int>(std::pow(4, levels - 1)) + 2;
   const int tri_count = 2 * (N - 2);
 
@@ -136,6 +224,15 @@ void IcosGridModule::execute(const RunConfig &cfg, SimState &state) {
     areas[c] += area / 3.0;
   }
 
+  // --- Save computed grid to file ---
+  SimState temp_state;
+  temp_state.point_count = N;
+  temp_state.x = xco;
+  temp_state.y = yco;
+  temp_state.z = zco;
+  temp_state.areas = areas;
+  save_computed_grid(levels, temp_state);
+  
   // --- Write into SimState ---
   state.point_count = N;
   state.x = std::move(xco);
