@@ -44,7 +44,7 @@ N_REPEATS=${3:-3}
 # ---------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SOLVER="$SCRIPT_DIR/build/executables/potential_solver"
-NL_RECON="$SCRIPT_DIR/namelist_ico.txt"
+NL_RECON="$SCRIPT_DIR/namelists/solver/namelist_ico.txt"
 TMP_DIR=$(mktemp -d)
 
 # Resolve output dir relative to cwd, not script dir

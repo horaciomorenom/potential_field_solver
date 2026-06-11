@@ -19,13 +19,18 @@ The executable is placed at `build/executables/potential_solver`.
 ## Running
 
 ```bash
-./build/executables/potential_solver                    # uses namelist.txt in cwd
-./build/executables/potential_solver namelist_ico.txt   # explicit config file
+./build/executables/potential_solver                                   # uses namelist.txt in cwd
+./build/executables/potential_solver namelists/solver/namelist_ico.txt # explicit config file
 ```
 
-There is no default `namelist.txt` in the repo — pass one of the provided
-namelists explicitly (`namelist_ico.txt`, `namelist_latlon.txt`,
-`namelist_exact_ico.txt`, `namelist_exact_latlon.txt`, `namelist_magnetogram.txt`).
+Run from the repo root (input and output paths in the namelists are resolved
+relative to the working directory). There is no default `namelist.txt` in the
+repo — pass one of the provided namelists explicitly. They live under
+`namelists/`, grouped by purpose: `namelists/solver/` (`namelist_ico.txt`,
+`namelist_latlon.txt`, `namelist_magnetogram.txt`), `namelists/exact/`
+(`namelist_exact_ico.txt`, `namelist_exact_latlon.txt`), and `namelists/tests/`.
+Solver output CSVs are written under `outputs/<category>/` (gitignored; created
+automatically).
 
 ---
 
@@ -222,28 +227,28 @@ Any other value throws (only the three above are supported).
 ### Example namelists
 
 ```
-# Icosahedral sphere pipeline — boundary integral solver (namelist_ico.txt)
+# Icosahedral sphere pipeline — boundary integral solver (namelists/solver/namelist_ico.txt)
 icos_levels 5
 grid_type icosahedral
 boundary_conditions shifted_dipole
 modules icos_grid boundary_conds potential output
-output_file results.csv
+output_file outputs/solver/results.csv
 ```
 
 ```
-# Ground-truth exact dipole potential (namelist_exact_ico.txt)
+# Ground-truth exact dipole potential (namelists/exact/namelist_exact_ico.txt)
 icos_levels 5
 grid_type icosahedral
 boundary_conditions shifted_dipole
 modules icos_grid boundary_conds exact_potential output
-output_file exact_5.csv
+output_file outputs/exact/exact_5.csv
 ```
 
 ```
-# Magnetogram-driven solve (namelist_magnetogram.txt)
+# Magnetogram-driven solve (namelists/solver/namelist_magnetogram.txt)
 magnetogram_file initial_data/cr2077.gz
 modules magnetogram potential output
-output_file results_magnetogram.csv
+output_file outputs/solver/results_magnetogram.csv
 ```
 
 ---
@@ -330,11 +335,12 @@ cmake --build build
 .
 ├── CMakeLists.txt
 ├── config.h.in                      # version header template
-├── namelist_ico.txt                 # icosahedral boundary-integral pipeline
-├── namelist_latlon.txt              # lat-lon boundary-integral pipeline
-├── namelist_exact_ico.txt           # ground-truth exact potential (icosahedral)
-├── namelist_exact_latlon.txt        # ground-truth exact potential (lat-lon)
-├── namelist_magnetogram.txt         # magnetogram-driven pipeline
+├── namelists/                       # run configs, grouped by purpose
+│   ├── solver/                      # namelist_ico / namelist_latlon / namelist_magnetogram
+│   ├── exact/                       # ground-truth exact potential configs
+│   └── tests/                       # dipole / analytical / error / tangential test configs
+├── outputs/                         # solver CSV output (gitignored), mirrors namelists/
+│   ├── solver/  exact/  tests/      # created automatically per run
 ├── src/
 │   ├── include/                     # all headers
 │   │   ├── structs.hpp              # RunConfig, SimState

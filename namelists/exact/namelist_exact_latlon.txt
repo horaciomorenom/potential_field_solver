@@ -19,4 +19,4 @@ modules latlon_grid boundary_conds exact_potential output
 
 # Output
 write_output true
-output_file exact_5.csv
+output_file outputs/exact/exact_5.csv

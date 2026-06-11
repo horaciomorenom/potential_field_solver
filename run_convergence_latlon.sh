@@ -44,8 +44,8 @@ GRID_TYPE=${3:-"uniform_cos_theta"}
 # ---------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SOLVER="$SCRIPT_DIR/build/executables/potential_solver"
-NL_RECON="$SCRIPT_DIR/namelist_latlon.txt"
-NL_EXACT="$SCRIPT_DIR/namelist_exact_latlon.txt"
+NL_RECON="$SCRIPT_DIR/namelists/solver/namelist_latlon.txt"
+NL_EXACT="$SCRIPT_DIR/namelists/exact/namelist_exact_latlon.txt"
 TMP_DIR=$(mktemp -d)
 
 # Resolve output dir relative to cwd, not script dir

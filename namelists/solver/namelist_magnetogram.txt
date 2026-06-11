@@ -16,4 +16,4 @@ modules magnetogram potential output
 
 # Output
 write_output true
-output_file results_magnetogram.csv
+output_file outputs/solver/results_magnetogram.csv

@@ -8,17 +8,21 @@ This file provides essential guidance for agents working with the potential_fiel
 - Requires C++17 compiler and zlib library
 
 ## Running the Solver
-- Run with: `./build/executables/potential_solver namelist_ico.txt` (or another namelist)
-- No default `namelist.txt` — must specify one of the provided examples:
-  - `namelist_ico.txt`
-  - `namelist_latlon.txt`
-  - `namelist_exact_ico.txt`
-  - `namelist_exact_latlon.txt`
-  - `namelist_magnetogram.txt`
+- Run from the repo root: `./build/executables/potential_solver namelists/solver/namelist_ico.txt`
+  (paths in the namelists are relative to the working directory).
+- No default `namelist.txt` — must specify one of the provided examples, grouped
+  under `namelists/`:
+  - `namelists/solver/namelist_ico.txt`
+  - `namelists/solver/namelist_latlon.txt`
+  - `namelists/solver/namelist_magnetogram.txt`
+  - `namelists/exact/namelist_exact_ico.txt`
+  - `namelists/exact/namelist_exact_latlon.txt`
+  - `namelists/tests/` — dipole / analytical / error / tangential test configs
+- Solver CSV output goes to `outputs/<category>/` (gitignored, created automatically).
 
 ## Key Files
 - Main documentation: `docs.md`
-- Configuration files: `namelist_ico.txt`, `namelist_latlon.txt` etc.
+- Configuration files: `namelists/solver/`, `namelists/exact/`, `namelists/tests/`
 - Build directory: `build/` (contains artifacts and cache)
 
 ## Agent Permissions

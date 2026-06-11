@@ -30,7 +30,7 @@ Point count follows `N = 10 · 4^(level−1) + 2`:
 | 6 | 10 242 |
 
 For each level the script patches `icos_levels` and `output_file` into
-temporary copies of `namelist_ico.txt` and `namelist_exact_ico.txt`, runs the
+temporary copies of `namelists/solver/namelist_ico.txt` and `namelists/exact/namelist_exact_ico.txt`, runs the
 solver twice, and writes:
 
 ```
@@ -80,7 +80,7 @@ approximately doubles each step:
   Area weight = `Δ(cos θ) · Δφ` (constant for every cell, total = 4π exactly).
 
 For each step the script patches `point_count`, `grid_type`, and `output_file`
-into temporary copies of `namelist_latlon.txt` and `namelist_exact_latlon.txt`,
+into temporary copies of `namelists/solver/namelist_latlon.txt` and `namelists/exact/namelist_exact_latlon.txt`,
 runs the solver twice, and writes:
 
 ```

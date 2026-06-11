@@ -16,4 +16,4 @@ modules latlon_grid boundary_conds potential tangential_field output
 
 # Output
 write_output true
-output_file tangential_shifted_dipole.csv
+output_file outputs/tests/tangential_shifted_dipole.csv

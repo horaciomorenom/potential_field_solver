@@ -1,13 +1,9 @@
-# Runtime configuration for PotentialFieldSolver
-# Lines starting with '#' are comments
-
 # Grid parameters
-point_count 162
 grid_type icosahedral   # uniform | icosahedral
 
 # Icosahedral grid: refinement levels (point count = 10*4^(levels-1) + 2)
 #   levels=3 -> 162 pts  |  levels=4 -> 642 pts  |  levels=5 -> 2562 pts
-icos_levels 5
+icos_levels 10
 
 # To run the icosahedral pipeline instead, change "modules" to:
 #   modules icos_grid potential output
@@ -28,5 +24,5 @@ modules icos_grid boundary_conds potential output
 
 # Output
 write_output true
-output_file results.csv
+output_file outputs/solver/results_ico.csv
  

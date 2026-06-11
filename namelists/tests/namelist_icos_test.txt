@@ -11,4 +11,4 @@ max_iterations 1000
 modules icos_grid boundary_conds potential tangential_field output
 
 write_output true
-output_file test_icos_fail.csv
+output_file outputs/tests/test_icos_fail.csv

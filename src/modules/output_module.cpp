@@ -1,4 +1,5 @@
 #include "modules/output_module.hpp"
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -7,6 +8,13 @@
 void OutputModule::execute(const RunConfig &cfg, SimState &state) {
   if (!cfg.write_output)
     return;
+
+  // Create the output file's parent directory if it doesn't exist, so namelists
+  // can target subdirectories (e.g. outputs/solver/ico.csv) without a manual
+  // mkdir. std::ofstream itself will not create missing parent directories.
+  auto parent = std::filesystem::path(cfg.output_file).parent_path();
+  if (!parent.empty())
+    std::filesystem::create_directories(parent);
 
   std::ofstream f(cfg.output_file);
   if (!f.is_open())

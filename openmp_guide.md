@@ -224,8 +224,8 @@ just with no speed-up. Confirm threads are really being used.
 **Control the thread count** with an environment variable — no recompile needed:
 
 ```bash
-OMP_NUM_THREADS=1 ./build/executables/potential_solver namelist_ico.txt
-OMP_NUM_THREADS=8 ./build/executables/potential_solver namelist_ico.txt
+OMP_NUM_THREADS=1 ./build/executables/potential_solver namelists/solver/namelist_ico.txt
+OMP_NUM_THREADS=8 ./build/executables/potential_solver namelists/solver/namelist_ico.txt
 ```
 
 Use a big enough grid that the sum dominates — `icos_levels 6` (10 242 points)

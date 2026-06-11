@@ -15,19 +15,19 @@ Run the solver to produce a CSV, then pass it to the CLI:
 ```bash
 # build and run
 cmake -S . -B build && cmake --build build
-./build/executables/potential_solver namelist_ico.txt
+./build/executables/potential_solver namelists/solver/namelist_ico.txt
 
 # 3D scatter — plain grid points
-python plot/plot_grid.py results.csv
+python plot/plot_grid.py outputs/solver/results.csv
 
 # 3D scatter — coloured by a scalar field
-python plot/plot_grid.py results.csv --field grad_r
+python plot/plot_grid.py outputs/solver/results.csv --field grad_r
 
 # 2D filled-contour lat/lon map
-python plot/plot_grid.py results.csv --field potential --view 2d
+python plot/plot_grid.py outputs/solver/results.csv --field potential --view 2d
 
 # save to file instead of opening a window
-python plot/plot_grid.py results.csv --field potential --view 2d --save fig.png
+python plot/plot_grid.py outputs/solver/results.csv --field potential --view 2d --save fig.png
 ```
 
 | Flag | Values | Default | Description |
@@ -45,17 +45,17 @@ python plot/plot_grid.py results.csv --field potential --view 2d --save fig.png
 
 ```bash
 # generate ground-truth and computed results
-./build/executables/potential_solver namelist_exact_ico.txt   # → exact_5.csv
-./build/executables/potential_solver namelist_ico.txt         # → results.csv
+./build/executables/potential_solver namelists/exact/namelist_exact_ico.txt   # → outputs/exact/exact_5.csv
+./build/executables/potential_solver namelists/solver/namelist_ico.txt         # → outputs/solver/results.csv
 
 # 3D sphere scatter coloured by deviation
-python plot/plot_compare.py exact_5.csv results.csv
+python plot/plot_compare.py outputs/exact/exact_5.csv outputs/solver/results.csv
 
 # 2D lat/lon filled-contour map of deviation
-python plot/plot_compare.py exact_5.csv results.csv --view 2d
+python plot/plot_compare.py outputs/exact/exact_5.csv outputs/solver/results.csv --view 2d
 
 # save figure
-python plot/plot_compare.py exact_5.csv results.csv --view 2d --save deviation.png
+python plot/plot_compare.py outputs/exact/exact_5.csv outputs/solver/results.csv --view 2d --save deviation.png
 ```
 
 | Flag | Values | Default | Description |
