@@ -29,10 +29,6 @@ RunConfig read_namelist(const std::string &filename) {
       ss >> cfg.icos_levels;
     } else if (key == "boundary_conditions") {
       ss >> cfg.boundary_conds;
-    } else if (key == "tolerance") {
-      ss >> cfg.tolerance;
-    } else if (key == "max_iterations") {
-      ss >> cfg.max_iterations;
     } else if (key == "write_output") {
       std::string v;
       ss >> v;
