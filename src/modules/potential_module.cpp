@@ -32,6 +32,7 @@ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
   const int N = state.point_count;
   const double inv4pi = 1.0 / (4.0 * M_PI);
 
+#pragma omp parallel for schedule(static) default(none) shared(N, inv4pi, state)
   for (int i = 0; i < N; ++i) {
     double sum = 0.0;
     for (int j = 0; j < N; ++j) {

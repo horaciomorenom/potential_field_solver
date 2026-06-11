@@ -21,4 +21,19 @@ target_include_directories(PotentialFieldSolver PUBLIC
     ${CMAKE_BINARY_DIR}   # for config.h
 )
 
-target_link_libraries(PotentialFieldSolver PUBLIC ZLIB::ZLIB)
+if(APPLE)
+    execute_process(COMMAND brew --prefix libomp
+                    OUTPUT_VARIABLE LIBOMP_PREFIX
+                    OUTPUT_STRIP_TRAILING_WHITESPACE)
+    set(OpenMP_CXX_FLAGS "-Xpreprocessor -fopenmp -I${LIBOMP_PREFIX}/include")
+    set(OpenMP_CXX_LIB_NAMES "omp")
+    set(OpenMP_omp_LIBRARY "${LIBOMP_PREFIX}/lib/libomp.dylib")
+endif()
+
+find_package(OpenMP)
+
+target_link_libraries(PotentialFieldSolver PUBLIC
+    ZLIB::ZLIB
+    OpenMP::OpenMP_CXX
+)
+
