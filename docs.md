@@ -147,6 +147,7 @@ struct SimState {
 | `magnetogram_interp` | `MagnetogramInterpModule` | Remaps a FITS magnetogram onto the existing grid (`bilinear` or `conservative`) |
 | `potential` | `PotentialModule` | Evaluates the boundary integral Ψ = 1/(4π) Σ (∂Ψ/∂n) G dS via direct quadrature |
 | `exact_potential` | `ExactPotentialModule` | Sets `potential` from an analytic formula (ground-truth reference) |
+| `tangential_field` | `TangentialFieldModule` | Computes the tangential field components `grad_phi` `grad_theta` from `potential` by finite differences (lat-lon grids only) |
 | `output` | `OutputModule` | Writes all fields to CSV |
 
 ### Boundary conditions (`boundary_conditions` key)
@@ -223,6 +224,17 @@ Evaluates a scalar potential directly from an analytic formula. Writes into
 | `shifted_dipole` | z / D³, D = \|r − r₀\|, r₀ = (½, 0, 0) |
 
 Any other value throws (only the three above are supported).
+
+### Tangential field (`tangential_field` module)
+
+Computes the tangential components of the field from `state.potential` by
+finite differences on the lat-lon grid, filling `grad_phi` (longitude
+direction) and `grad_theta` (co-latitude direction). The φ derivative uses a
+centred difference with periodic wrap-around; the θ derivative uses a centred
+difference in the interior and one-sided differences at the poles.
+
+Lat-lon grids only: it throws if `icos_grid` is in the modules list, or if
+`grid_type` is anything other than `uniform` or `uniform_cos_theta`.
 
 ### Example namelists
 
@@ -356,6 +368,7 @@ cmake --build build
 │   │       ├── magnetogram_interp_module.hpp# FITS magnetogram remap
 │   │       ├── potential_module.hpp         # boundary integral solver
 │   │       ├── exact_potential_module.hpp   # analytic potential (ground truth)
+│   │       ├── tangential_field_module.hpp  # tangential field by finite differences
 │   │       └── output_module.hpp            # CSV writer
 │   ├── io_utils.cpp
 │   ├── sphere_utils.cpp
@@ -368,6 +381,7 @@ cmake --build build
 │       ├── magnetogram_interp_module.cpp
 │       ├── potential_module.cpp
 │       ├── exact_potential_module.cpp
+│       ├── tangential_field_module.cpp
 │       └── output_module.cpp
 ├── executables/
 │   ├── CMakeLists.txt
