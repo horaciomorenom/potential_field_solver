@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from loader import load_grid
 from compare import plot_deviation_3d, plot_deviation_2d, deviation_stats, compute_deviation
-from style import apply_style, SAVEFIG_KW
+from style import apply_style, save_figure
 
 
 def parse_args():
@@ -65,8 +65,8 @@ def main():
         fig, ax, _ = plot_deviation_3d(exact, computed, cmap=args.cmap)
 
     if args.save:
-        fig.savefig(args.save, **SAVEFIG_KW)
-        print(f"\nSaved to {args.save}")
+        out = save_figure(fig, args.save, raster=(args.view != "2d"))
+        print(f"\nSaved to {out}")
     else:
         plt.show()
 

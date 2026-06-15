@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from compare import convergence_data, plot_convergence
 from metadata import read_run_info, build_title
-from style import apply_style, SAVEFIG_KW
+from style import apply_style, save_figure
 
 
 # ---------------------------------------------------------------------------
@@ -51,8 +51,8 @@ def main():
         print(f"{r['tag']:<12} {r['n']:>10} {r['l_inf']:>12.4e} {r['l2']:>12.4e}")
 
     if args.save:
-        fig.savefig(args.save, **SAVEFIG_KW)
-        print(f"\nSaved to {args.save}")
+        out = save_figure(fig, args.save)
+        print(f"\nSaved to {out}")
     else:
         plt.show()
 

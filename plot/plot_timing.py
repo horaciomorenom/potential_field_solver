@@ -23,7 +23,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
 from metadata import read_run_info, build_title
-from style import apply_style, SAVEFIG_KW
+from style import apply_style, save_figure, WIDTH_2COL
 
 
 # ---------------------------------------------------------------------------
@@ -99,7 +99,8 @@ def plot_timing(data_dir: str, title: str = None, filter_modules=None,
     if filter_modules:
         n_panels = len(filter_modules)
         fig, axes = plt.subplots(1, n_panels,
-                                 figsize=(7 * n_panels, 6), squeeze=False)
+                                 figsize=((WIDTH_2COL / 2) * n_panels,
+                                          WIDTH_2COL * 0.4), squeeze=False)
         axes = axes[0]
         colors = plt.cm.tab10(np.linspace(0, 1, max(n_panels, 1)))
 
@@ -123,7 +124,7 @@ def plot_timing(data_dir: str, title: str = None, filter_modules=None,
         return fig, axes, rows
 
     # ----- Default view: total time + stacked bar breakdown -----
-    fig, axes = plt.subplots(1, 2, figsize=(14, 6))
+    fig, axes = plt.subplots(1, 2, figsize=(WIDTH_2COL, WIDTH_2COL * 0.42))
 
     # --- Left panel: total runtime (log-log) with reference slopes ---
     ax = axes[0]
@@ -221,8 +222,8 @@ def main():
 
     if args.save:
         os.makedirs(os.path.dirname(args.save) or ".", exist_ok=True)
-        fig.savefig(args.save, **SAVEFIG_KW)
-        print(f"\nSaved to {args.save}")
+        out = save_figure(fig, args.save)
+        print(f"\nSaved to {out}")
     else:
         plt.show()
 

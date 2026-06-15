@@ -26,7 +26,7 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.dirname(__file__))
 from compare import convergence_data
 from metadata import read_run_info, GRID_LABELS_SHORT, BC_LABELS
-from style import apply_style, SAVEFIG_KW
+from style import apply_style, save_figure, WIDTH_2COL
 
 
 def _series_label(info: dict, fallback: str) -> str:
@@ -96,7 +96,8 @@ def plot_superimposed(base_dir: str, save_path: str | None = None):
         print(f"No results found under '{base_dir}'", file=sys.stderr)
         sys.exit(1)
 
-    fig, (ax_inf, ax_l2) = plt.subplots(1, 2, figsize=(12, 5), sharey=False)
+    fig, (ax_inf, ax_l2) = plt.subplots(1, 2, figsize=(WIDTH_2COL, WIDTH_2COL * 0.42),
+                                        sharey=False)
 
     ref_ns = ref_val = None  # anchor for the reference line
 
@@ -139,8 +140,8 @@ def plot_superimposed(base_dir: str, save_path: str | None = None):
     fig.tight_layout()
 
     if save_path:
-        fig.savefig(save_path, **SAVEFIG_KW)
-        print(f"Saved to {save_path}")
+        out = save_figure(fig, save_path)
+        print(f"Saved to {out}")
     else:
         plt.show()
 

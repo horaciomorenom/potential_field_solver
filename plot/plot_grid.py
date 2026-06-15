@@ -18,16 +18,23 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.dirname(__file__))
 
 from loader import load_grid
-from sphere_plot import plot_grid_3d, plot_field_3d, plot_field_2d
-from style import apply_style, SAVEFIG_KW
+from sphere_plot import (plot_grid_3d, plot_field_3d, plot_field_2d,
+                         plot_tangential_2d, plot_tangential_3d,
+                         plot_field_quiver_2d, plot_field_quiver_3d)
+from style import apply_style, save_figure
 
 
 def parse_args():
     p = argparse.ArgumentParser(description="Plot solver grid output.")
     p.add_argument("csv", help="Path to solver output CSV")
     p.add_argument("--field", default=None,
-                   choices=["area", "potential", "grad_r", "grad_phi", "grad_theta"],
-                   help="Field to visualise (default: uniform colour, 3D only)")
+                   choices=["area", "potential", "grad_r", "grad_phi",
+                            "grad_theta", "tangential", "quiver"],
+                   help="Field to visualise (default: uniform colour, 3D only). "
+                        "'tangential' shows B_theta and B_phi side by side; "
+                        "'quiver' shows the full B vector (all 3 components).")
+    p.add_argument("--density", type=int, default=24,
+                   help="Arrow density for --field quiver (default: 24)")
     p.add_argument("--view", default="3d", choices=["2d", "3d"],
                    help="2d = filled-contour lat/lon map, 3d = sphere scatter (default: 3d)")
     p.add_argument("--cmap", default=None,
@@ -50,7 +57,24 @@ def main():
     data = load_grid(args.csv)
     print(f"  {data.n} points loaded.")
 
-    if args.view == "2d":
+    if args.field == "tangential":
+        if args.view == "2d":
+            cmap = args.cmap or "RdBu_r"
+            fig, _ = plot_tangential_2d(data, cmap=cmap, levels=args.levels,
+                                        projection=args.projection)
+        else:
+            cmap = args.cmap or "RdBu_r"
+            fig, _ = plot_tangential_3d(data, cmap=cmap)
+    elif args.field == "quiver":
+        if args.view == "2d":
+            cmap = args.cmap or "RdBu_r"
+            fig, _ = plot_field_quiver_2d(data, cmap=cmap, levels=args.levels,
+                                          projection=args.projection,
+                                          density=args.density)
+        else:
+            cmap = args.cmap or "viridis"
+            fig, _ = plot_field_quiver_3d(data, cmap=cmap, density=args.density)
+    elif args.view == "2d":
         if not args.field:
             print("--view 2d requires --field; defaulting to 'potential'.")
         cmap = args.cmap or "RdBu_r"
@@ -67,8 +91,8 @@ def main():
             fig, ax = plot_grid_3d(data)
 
     if args.save:
-        fig.savefig(args.save, **SAVEFIG_KW)
-        print(f"Saved to {args.save}")
+        out = save_figure(fig, args.save, raster=(args.view != "2d"))
+        print(f"Saved to {out}")
     else:
         plt.show()
 

@@ -8,8 +8,10 @@ import matplotlib.tri as mtri
 
 try:
     from .loader import GridData, load_grid
+    from .style import WIDTH_1COL
 except ImportError:
     from loader import GridData, load_grid
+    from style import WIDTH_1COL
 
 try:
     from .sphere_plot import (plot_sphere_wireframe, _style_sphere_axes,
@@ -228,7 +230,7 @@ def plot_convergence(data_dir: str,
     l2s   = np.array([r["l2"]   for r in results])
 
     if ax is None:
-        fig, ax = plt.subplots(figsize=(7, 5))
+        fig, ax = plt.subplots(figsize=(WIDTH_1COL, WIDTH_1COL * 0.82))
     else:
         fig = ax.get_figure()
 

@@ -26,17 +26,26 @@ python plot/plot_grid.py outputs/solver/results.csv --field grad_r
 # 2D filled-contour lat/lon map
 python plot/plot_grid.py outputs/solver/results.csv --field potential --view 2d
 
+# tangential magnetic field — B_theta and B_phi side by side
+python plot/plot_grid.py outputs/solver/results.csv --field tangential --view 2d
+python plot/plot_grid.py outputs/solver/results.csv --field tangential          # 3D pair
+
 # save to file instead of opening a window
-python plot/plot_grid.py outputs/solver/results.csv --field potential --view 2d --save fig.png
+python plot/plot_grid.py outputs/solver/results.csv --field potential --view 2d --save fig
 ```
+
+`--save` chooses the format from the file extension. **Omit the extension** to
+get the journal default: line / contour plots are written as **vector PDF**,
+dense 3-D scatter plots as **600-dpi PNG** (see *Journal-ready styling* below).
+Pass an explicit `.pdf`, `.png`, `.svg`, … to override.
 
 | Flag | Values | Default | Description |
 |---|---|---|---|
-| `--field` | `area` `potential` `grad_r` `grad_phi` `grad_theta` | _(uniform)_ | Field to colour by |
+| `--field` | `area` `potential` `grad_r` `grad_phi` `grad_theta` `tangential` | _(uniform)_ | Field to colour by; `tangential` = B_theta & B_phi side by side |
 | `--view` | `2d` `3d` | `3d` | 2D lat/lon map or 3D sphere scatter |
 | `--cmap` | any [matplotlib colormap](https://matplotlib.org/stable/gallery/color/colormap_reference.html) | `RdBu_r` (2d) / `viridis` (3d) | Colormap |
 | `--levels` | int | `20` | Contour levels (`--view 2d` only) |
-| `--save` | path | _(show window)_ | Save figure to file |
+| `--save` | path | _(show window)_ | Save figure. No extension → PDF (2D) / PNG (3D); explicit extension overrides |
 
 ## Comparing exact and computed results
 
@@ -63,7 +72,7 @@ python plot/plot_compare.py outputs/exact/exact_5.csv outputs/solver/results.csv
 | `--view` | `2d` `3d` | `3d` | 2D lat/lon map or 3D sphere scatter |
 | `--cmap` | any matplotlib colormap | `RdBu_r` | Colormap |
 | `--levels` | int | `20` | Contour levels (`--view 2d` only) |
-| `--save` | path | _(show window)_ | Save figure to file |
+| `--save` | path | _(show window)_ | Save figure. No extension → PDF (2D) / PNG (3D); explicit extension overrides |
 
 Error norms are also printed to stdout:
 
@@ -150,6 +159,83 @@ fig, ax, dev = plot_deviation_3d(exact, computed)
 # 2D lat/lon filled-contour map
 fig, ax, dev = plot_deviation_2d(exact, computed, levels=30)
 ```
+
+### `style.py` — publication styling
+
+```python
+from plot.style import (apply_style, save_figure, figsize,
+                        WIDTH_1COL, WIDTH_2COL)
+
+apply_style()                       # set journal rcParams (call once per script)
+
+fig, ax = plt.subplots(figsize=figsize(WIDTH_1COL))   # column-width figure
+# ... draw ...
+save_figure(fig, "myfigure")        # -> myfigure.pdf (vector, embedded fonts)
+```
+
+See *Journal-ready styling* below for the full list of knobs.
+
+---
+
+## Journal-ready styling
+
+All figures are styled for publication by a single module, `style.py`. Every
+CLI entry-point calls `apply_style()` once at start-up, which pushes the
+settings into matplotlib's global `rcParams` — so changing the look of *every*
+plot means editing one file.
+
+What the default style gives you:
+
+| Aspect | Setting |
+|---|---|
+| **Text** | Rendered with **LaTeX** (`text.usetex`), serif Computer Modern — matches a LaTeX manuscript's body text and equations |
+| **Fonts** | 9 pt base, sized for column-width figures; titles non-bold (descriptions belong in the caption) |
+| **Colormaps** | Perceptually-uniform `viridis` (sequential) and `RdBu_r` (diverging); no `jet` |
+| **Axes** | Top/right spines hidden, ticks pointing in, **no background grid** |
+| **Vector output** | PDF with embedded fonts (`pdf.fonttype 42` when LaTeX is off) |
+| **Raster output** | 600 dpi PNG |
+
+### LaTeX requirement and fallback
+
+`text.usetex=True` needs a LaTeX toolchain (`latex` + `dvipng`, plus
+`ghostscript`). If none is found, `apply_style()` **automatically falls back**
+to matplotlib's built-in mathtext (Computer Modern look) and prints a warning —
+plotting never crashes. Install on macOS with MacTeX / BasicTeX; on Debian/Ubuntu
+with `texlive-latex-extra texlive-fonts-recommended dvipng cm-super`.
+
+To turn LaTeX off permanently, set `"text.usetex": False` in `STYLE`.
+
+### Sizing figures to a column width
+
+Journals lay figures out at fixed widths; size each figure to a preset so the
+saved PDF is used at 100 % scale and fonts come out at the intended point size:
+
+```python
+from style import WIDTH_1COL, WIDTH_2COL, figsize   # 3.4 in / 7.0 in
+
+fig, ax = plt.subplots(figsize=figsize(WIDTH_1COL))         # single column
+fig, ax = plt.subplots(figsize=figsize(WIDTH_2COL, 0.42))   # full width, h/w=0.42
+```
+
+Adjust `WIDTH_1COL` / `WIDTH_2COL` in `style.py` to match your target journal's
+author guidelines.
+
+### Saving figures
+
+Use `save_figure()` rather than `fig.savefig` so format and DPI are decided in
+one place:
+
+```python
+from style import save_figure
+
+save_figure(fig, "convergence")              # -> convergence.pdf  (vector)
+save_figure(fig, "sphere", raster=True)       # -> sphere.png       (600 dpi)
+save_figure(fig, "map.png")                   # explicit extension is respected
+```
+
+When the path has no extension, `raster=False` (the default) writes PDF and
+`raster=True` writes PNG. The CLI scripts set `raster` automatically from
+`--view` (3D scatter → PNG, 2D maps and line plots → PDF).
 
 ---
 

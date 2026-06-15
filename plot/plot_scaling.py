@@ -29,7 +29,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
 from metadata import read_run_info, build_title
-from style import apply_style, SAVEFIG_KW
+from style import apply_style, save_figure, WIDTH_2COL
 
 
 # ---------------------------------------------------------------------------
@@ -100,7 +100,7 @@ def plot_scaling(data_dir: str, metric: str = "total", title: str = None):
               file=sys.stderr)
     baseline = min(threads)
 
-    fig, axes = plt.subplots(1, 2, figsize=(14, 6))
+    fig, axes = plt.subplots(1, 2, figsize=(WIDTH_2COL, WIDTH_2COL * 0.42))
     colors = plt.cm.viridis(np.linspace(0, 0.9, max(len(levels), 1)))
 
     ideal = np.array(threads, dtype=float)
@@ -180,8 +180,8 @@ def main():
 
     if args.save:
         os.makedirs(os.path.dirname(args.save) or ".", exist_ok=True)
-        fig.savefig(args.save, **SAVEFIG_KW)
-        print(f"Saved to {args.save}")
+        out = save_figure(fig, args.save)
+        print(f"Saved to {out}")
     else:
         plt.show()
 
