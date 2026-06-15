@@ -18,10 +18,6 @@ boundary_conditions shifted_dipole
 # Integration method used by the potential module: direct_sum
 integration_method direct_sum
 
-# Solver parameters
-tolerance 1e-6
-max_iterations 1000
-
 # Pipeline modules to run (in order)
 # Available: grid, potential, gradient, output
 modules latlon_grid boundary_conds potential output

@@ -4,19 +4,15 @@
 # The output file is used as reference for Green's function reconstruction.
 
 # Grid
-icos_levels 5
+icos_levels 6
 grid_type icosahedral
 
 # Boundary condition (sets grad_r = B_r on the unit sphere)
-boundary_conditions shifted_dipole
-
-# Solver parameters (unused by exact_potential, kept for pipeline consistency)
-tolerance 1e-6
-max_iterations 1000
+boundary_conditions dipole
 
 # Pipeline: build grid -> set grad_r -> compute exact psi -> write
 modules icos_grid boundary_conds exact_potential output
 
 # Output
 write_output true
-output_file outputs/exact/exact_5.csv
+output_file outputs/exact/exact_6_ico.csv
