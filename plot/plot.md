@@ -50,7 +50,11 @@ Pass an explicit `.pdf`, `.png`, `.svg`, … to override.
 ## Comparing exact and computed results
 
 `plot_compare.py` loads two CSVs and plots the point-wise deviation
-`potential_computed − potential_exact`, along with L∞ and L₂ error norms.
+`<field>_computed − <field>_exact`, along with L∞ and L₂ error norms. The
+default field is `potential`; use `--field grad_theta`/`grad_phi` to compare the
+tangential field against an `exact_tangential_field` reference (when a
+tangential component is selected, the combined deviation magnitude
+`sqrt(Δgrad_theta² + Δgrad_phi²)` is also printed).
 
 ```bash
 # generate ground-truth and computed results
@@ -63,12 +67,16 @@ python plot/plot_compare.py outputs/exact/exact_5.csv outputs/solver/results.csv
 # 2D lat/lon filled-contour map of deviation
 python plot/plot_compare.py outputs/exact/exact_5.csv outputs/solver/results.csv --view 2d
 
+# tangential-field deviation (theta component)
+python plot/plot_compare.py outputs/exact/exact_5.csv outputs/solver/results.csv --field grad_theta
+
 # save figure
 python plot/plot_compare.py outputs/exact/exact_5.csv outputs/solver/results.csv --view 2d --save deviation.png
 ```
 
 | Flag | Values | Default | Description |
 |---|---|---|---|
+| `--field` | `potential` `grad_r` `grad_theta` `grad_phi` | `potential` | Field to compare |
 | `--view` | `2d` `3d` | `3d` | 2D lat/lon map or 3D sphere scatter |
 | `--cmap` | any matplotlib colormap | `RdBu_r` | Colormap |
 | `--levels` | int | `20` | Contour levels (`--view 2d` only) |

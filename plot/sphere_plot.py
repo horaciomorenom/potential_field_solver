@@ -12,6 +12,15 @@ except ImportError:
     from style import WIDTH_1COL, WIDTH_2COL
 
 
+# Math symbols used in plot headings, keyed by CSV field name.
+_FIELD_SYMBOLS = {
+    "potential":  r"$\Psi$",
+    "grad_r":     r"$\partial_r\Psi$",
+    "grad_theta": r"$B_\theta$",
+    "grad_phi":   r"$B_\phi$",
+}
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -204,7 +213,8 @@ def plot_field_3d(data: GridData,
                     cmap=cmap, depthshade=True)
     fig.colorbar(sc, ax=ax, shrink=0.6, pad=0.1, label=field)
 
-    ax.set_title(title or f"{field} on icosahedral grid\n({data.n} points)")
+    label = _FIELD_SYMBOLS.get(field, field)
+    ax.set_title(title or f"{label} on icosahedral grid\n({data.n} points)")
     _style_sphere_axes(ax)
     return fig, ax
 
@@ -267,7 +277,8 @@ def plot_field_2d(data: GridData,
     fig.colorbar(tc, ax=ax, label=field, shrink=0.8, pad=0.02)
 
     proj_label = projection if projected else "lat/lon"
-    ax.set_title(title or f"{field} — {proj_label} projection\n({data.n} points)")
+    label = _FIELD_SYMBOLS.get(field, field)
+    ax.set_title(title or f"{label} — {proj_label} projection\n({data.n} points)")
     return fig, ax
 
 
@@ -277,8 +288,8 @@ def plot_field_2d(data: GridData,
 
 # B = -grad(psi); grad_theta / grad_phi are the tangential field components.
 _TANGENTIAL_FIELDS = (
-    ("grad_theta", r"$B_\theta$ (co-latitude)"),
-    ("grad_phi",   r"$B_\phi$ (azimuth)"),
+    ("grad_theta", r"$B_\theta$"),
+    ("grad_phi",   r"$B_\phi$"),
 )
 
 

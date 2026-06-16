@@ -9,6 +9,7 @@ Usage
   python plot/plot_grid.py results.csv --field area --view 2d   # 2D lat/lon map
   python plot/plot_grid.py results.csv --field area --save fig.png
 """
+
 import argparse
 import sys
 import os
@@ -18,34 +19,72 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.dirname(__file__))
 
 from loader import load_grid
-from sphere_plot import (plot_grid_3d, plot_field_3d, plot_field_2d,
-                         plot_tangential_2d, plot_tangential_3d,
-                         plot_field_quiver_2d, plot_field_quiver_3d)
+from sphere_plot import (
+    plot_grid_3d,
+    plot_field_3d,
+    plot_field_2d,
+    plot_tangential_2d,
+    plot_tangential_3d,
+    plot_field_quiver_2d,
+    plot_field_quiver_3d,
+)
 from style import apply_style, save_figure
 
 
 def parse_args():
     p = argparse.ArgumentParser(description="Plot solver grid output.")
     p.add_argument("csv", help="Path to solver output CSV")
-    p.add_argument("--field", default=None,
-                   choices=["area", "potential", "grad_r", "grad_phi",
-                            "grad_theta", "tangential", "quiver"],
-                   help="Field to visualise (default: uniform colour, 3D only). "
-                        "'tangential' shows B_theta and B_phi side by side; "
-                        "'quiver' shows the full B vector (all 3 components).")
-    p.add_argument("--density", type=int, default=24,
-                   help="Arrow density for --field quiver (default: 24)")
-    p.add_argument("--view", default="3d", choices=["2d", "3d"],
-                   help="2d = filled-contour lat/lon map, 3d = sphere scatter (default: 3d)")
-    p.add_argument("--cmap", default=None,
-                   help="Matplotlib colormap (default: RdBu_r for 2d, viridis for 3d)")
-    p.add_argument("--levels", type=int, default=20,
-                   help="Number of contour levels for --view 2d (default: 20)")
-    p.add_argument("--projection", default="latlon",
-                   choices=["latlon", "mollweide", "hammer"],
-                   help="Map projection for --view 2d (default: latlon)")
-    p.add_argument("--save", default=None, metavar="FILE",
-                   help="Save figure to FILE instead of showing it")
+    p.add_argument(
+        "--field",
+        default=None,
+        choices=[
+            "area",
+            "potential",
+            "grad_r",
+            "grad_phi",
+            "grad_theta",
+            "tangential",
+            "quiver",
+        ],
+        help="Field to visualise (default: uniform colour, 3D only). "
+        "'tangential' shows B_theta and B_phi side by side; "
+        "'quiver' shows the full B vector (all 3 components).",
+    )
+    p.add_argument(
+        "--density",
+        type=int,
+        default=24,
+        help="Arrow density for --field quiver (default: 24)",
+    )
+    p.add_argument(
+        "--view",
+        default="3d",
+        choices=["2d", "3d"],
+        help="2d = filled-contour lat/lon map, 3d = sphere scatter (default: 3d)",
+    )
+    p.add_argument(
+        "--cmap",
+        default=None,
+        help="Matplotlib colormap (default: RdBu_r for 2d, viridis for 3d)",
+    )
+    p.add_argument(
+        "--levels",
+        type=int,
+        default=20,
+        help="Number of contour levels for --view 2d (default: 20)",
+    )
+    p.add_argument(
+        "--projection",
+        default="mollweide",
+        choices=["latlon", "mollweide", "hammer"],
+        help="Map projection for --view 2d (default: latlon)",
+    )
+    p.add_argument(
+        "--save",
+        default=None,
+        metavar="FILE",
+        help="Save figure to FILE instead of showing it",
+    )
     return p.parse_args()
 
 
@@ -60,17 +99,22 @@ def main():
     if args.field == "tangential":
         if args.view == "2d":
             cmap = args.cmap or "RdBu_r"
-            fig, _ = plot_tangential_2d(data, cmap=cmap, levels=args.levels,
-                                        projection=args.projection)
+            fig, _ = plot_tangential_2d(
+                data, cmap=cmap, levels=args.levels, projection=args.projection
+            )
         else:
             cmap = args.cmap or "RdBu_r"
             fig, _ = plot_tangential_3d(data, cmap=cmap)
     elif args.field == "quiver":
         if args.view == "2d":
             cmap = args.cmap or "RdBu_r"
-            fig, _ = plot_field_quiver_2d(data, cmap=cmap, levels=args.levels,
-                                          projection=args.projection,
-                                          density=args.density)
+            fig, _ = plot_field_quiver_2d(
+                data,
+                cmap=cmap,
+                levels=args.levels,
+                projection=args.projection,
+                density=args.density,
+            )
         else:
             cmap = args.cmap or "viridis"
             fig, _ = plot_field_quiver_3d(data, cmap=cmap, density=args.density)
@@ -78,11 +122,13 @@ def main():
         if not args.field:
             print("--view 2d requires --field; defaulting to 'potential'.")
         cmap = args.cmap or "RdBu_r"
-        fig, ax = plot_field_2d(data,
-                                field=args.field or "potential",
-                                cmap=cmap,
-                                levels=args.levels,
-                                projection=args.projection)
+        fig, ax = plot_field_2d(
+            data,
+            field=args.field or "potential",
+            cmap=cmap,
+            levels=args.levels,
+            projection=args.projection,
+        )
     else:
         cmap = args.cmap or "viridis"
         if args.field:

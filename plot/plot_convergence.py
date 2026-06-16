@@ -31,6 +31,11 @@ from style import apply_style, save_figure
 def parse_args():
     p = argparse.ArgumentParser(description="Plot convergence of potential reconstruction.")
     p.add_argument("data_dir", help="Directory containing reconstruction_n.csv / exact_n.csv pairs")
+    p.add_argument("--field", default="potential",
+                   choices=["potential", "grad_r", "grad_theta", "grad_phi",
+                            "tangential"],
+                   help="Field to measure; 'tangential' = combined "
+                        "tangential-field magnitude (default: potential)")
     p.add_argument("--save", default=None, metavar="FILE",
                    help="Save figure to FILE instead of showing it")
     return p.parse_args()
@@ -43,7 +48,8 @@ def main():
     info  = read_run_info(args.data_dir)
     title = build_title(info, "Convergence")
 
-    fig, ax, results = plot_convergence(args.data_dir, title=title)
+    fig, ax, results = plot_convergence(args.data_dir, field=args.field,
+                                        title=title)
 
     print(f"{'level/tag':<12} {'N points':>10} {'L_inf':>12} {'L2':>12}")
     print("-" * 50)
