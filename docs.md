@@ -148,6 +148,7 @@ struct SimState {
 | `potential` | `PotentialModule` | Evaluates the boundary integral Ψ = 1/(4π) Σ (∂Ψ/∂n) G dS via direct quadrature |
 | `exact_potential` | `ExactPotentialModule` | Sets `potential` from an analytic formula (ground-truth reference) |
 | `tangential_field` | `TangentialFieldModule` | Computes the tangential field components `grad_phi` `grad_theta` from `potential` by finite differences (lat-lon grids only) |
+| `exact_tangential_field` | `ExactTangentialFieldModule` | Sets `grad_phi` `grad_theta` from analytic derivatives of the potential (ground-truth reference; any grid) |
 | `output` | `OutputModule` | Writes all fields to CSV |
 
 ### Boundary conditions (`boundary_conditions` key)
@@ -235,6 +236,25 @@ difference in the interior and one-sided differences at the poles.
 
 Lat-lon grids only: it throws if `icos_grid` is in the modules list, or if
 `grid_type` is anything other than `uniform` or `uniform_cos_theta`.
+
+### Exact tangential field (`exact_tangential_field` module)
+
+Evaluates the tangential derivatives of the scalar potential directly from
+their analytic formulas, filling `grad_theta` = ∂ψ/∂θ and `grad_phi` = ∂ψ/∂φ.
+This matches the (metric-free) convention of `tangential_field`, so the result
+is the ground-truth reference for comparing against the finite-difference
+tangential field. Being pointwise, it is grid-agnostic (lat-lon and icosahedral
+grids both work).
+
+| `boundary_conditions` | `grad_theta` = ∂ψ/∂θ | `grad_phi` = ∂ψ/∂φ |
+|---|---|---|
+| `dipole` | −sin θ | 0 |
+| `tilted_dipole` | sin α cos θ cos φ − cos α sin θ | −sin α sin θ sin φ |
+| `shifted_dipole` | D⁻³ zθ − 3z D⁻⁵ (Δ·rθ) | D⁻³ zφ − 3z D⁻⁵ (Δ·rφ) |
+
+(α = 45°; for `shifted_dipole`, Δ = r − r₀, and rθ, rφ are the θ/φ derivatives
+of the Cartesian position.) Any other value throws (only the three above are
+supported).
 
 ### Example namelists
 
