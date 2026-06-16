@@ -8,11 +8,11 @@ icos_levels 6
 grid_type icosahedral
 
 # Boundary condition (sets grad_r = B_r on the unit sphere)
-boundary_conditions dipole
+boundary_conditions tilted_dipole
 
 # Pipeline: build grid -> set grad_r -> compute exact psi -> write
-modules icos_grid boundary_conds exact_potential output
+modules icos_grid boundary_conds exact_potential exact_tangential_field output
 
 # Output
 write_output true
-output_file outputs/exact/exact_6_ico.csv
+output_file outputs/exact/exact_ico_tilted_dipole.csv

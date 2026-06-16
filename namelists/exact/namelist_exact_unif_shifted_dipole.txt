@@ -4,19 +4,16 @@
 # The output file is used as reference for Green's function reconstruction.
 
 # Grid
-# icos_levels 5
+point_count 64800
 grid_type uniform
 
 # Boundary condition (sets grad_r = B_r on the unit sphere)
 boundary_conditions shifted_dipole
 
-# Solver parameters (unused by exact_potential, kept for pipeline consistency)
-tolerance 1e-6
-max_iterations 1000
-
-# Pipeline: build grid -> set grad_r -> compute exact psi -> write
-modules latlon_grid boundary_conds exact_potential output
+# Pipeline: build grid -> set grad_r -> compute exact psi 
+->  compute exact tangential derivatives -> write
+modules latlon_grid boundary_conds exact_potential exact_tangential_field output
 
 # Output
 write_output true
-output_file outputs/exact/exact_5.csv
+output_file outputs/exact/exact_unif_shifted_dipole.csv
