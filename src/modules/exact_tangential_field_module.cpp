@@ -3,12 +3,15 @@
 #include <stdexcept>
 
 // ---------------------------------------------------------------------------
-// Exact tangential derivatives of the dipole scalar potential on the unit
-// sphere. The convention matches TangentialFieldModule (raw derivatives, no
-// 1/r or 1/sin(theta) metric factors):
+// Exact tangential components of the surface gradient of the dipole scalar
+// potential on the unit sphere. The convention matches TangentialFieldModule:
 //
 //   grad_theta = d(psi)/d(theta)
-//   grad_phi   = d(psi)/d(phi)
+//   grad_phi   = (1/sin(theta)) d(psi)/d(phi)
+//
+// The 1/sin(theta) metric factor makes grad_phi the full azimuthal component
+// of the surface gradient. Cell-centred lat-lon grids keep all points off the
+// poles, so sin(theta) > 0 everywhere.
 //
 // On the unit sphere: x = sin(theta) cos(phi), y = sin(theta) sin(phi),
 //                     z = cos(theta), so theta = acos(z), phi = atan2(y, x).
@@ -49,7 +52,8 @@ static void exact_tangential_tilted_dipole(SimState &state,
     const double sin_phi = (sin_theta > 0.0) ? y / sin_theta : 0.0;
     // cos(theta) = z
     state.grad_theta[i] = sa * z * cos_phi - ca * sin_theta;
-    state.grad_phi[i] = -sa * sin_theta * sin_phi;
+    // (1/sin(theta)) d(psi)/dphi; the sin(theta) cancels analytically here.
+    state.grad_phi[i] = -sa * sin_phi;
   }
 }
 
@@ -94,7 +98,8 @@ static void exact_tangential_shifted_dipole(SimState &state) {
     const double dot_ph = dx * x_ph + y * y_ph + z * z_ph;
 
     state.grad_theta[i] = z_th / D3 - 3.0 * z * dot_th / D5;
-    state.grad_phi[i] = z_ph / D3 - 3.0 * z * dot_ph / D5;
+    // (1/sin(theta)) d(psi)/dphi
+    state.grad_phi[i] = (z_ph / D3 - 3.0 * z * dot_ph / D5) / sin_theta;
   }
 }
 

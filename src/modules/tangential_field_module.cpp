@@ -51,13 +51,15 @@ void TangentialFieldModule::execute(const RunConfig &cfg, SimState &state) {
       int j_plus = (j + 1) % Nphi;
       int j_minus = (j - 1 + Nphi) % Nphi;
 
-      double dphi_val =
-          (state.potential[idx + Nphi] - state.potential[idx - Nphi]) /
-          (2.0 * dphi);
-      // For the phi derivative, we use a simpler approach with direct indexing
+      // For the phi derivative, we use a simpler approach with direct indexing.
+      // Include the 1/sin(theta) metric factor so grad_phi is the full
+      // azimuthal component of the surface gradient, (1/sin(theta)) d(psi)/dphi.
+      // Cell-centred grids keep all points off the poles, so sin(theta) > 0.
+      const double sin_theta =
+          std::sqrt(std::max(0.0, 1.0 - state.z[idx] * state.z[idx]));
       double grad_phi_val = (state.potential[i * Nphi + j_plus] -
                              state.potential[i * Nphi + j_minus]) /
-                            (2.0 * dphi);
+                            (2.0 * dphi * sin_theta);
 
       // grad_theta computation (latitude direction)
       double grad_theta_val;
