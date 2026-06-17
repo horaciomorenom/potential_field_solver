@@ -33,6 +33,11 @@ struct SimState {
   // Quadrature weights (areas on the sphere, dx on a line, etc.)
   std::vector<double> areas;
 
+  // Adjacency: neighbors[i] holds the indices of the 5 or 6 grid points
+  // sharing a triangle edge with point i (unordered). Populated for
+  // icosahedral grids.
+  std::vector<std::vector<int>> neighbors;
+
   // Field values on the grid
   std::vector<double> potential; // scalar potential phi
   std::vector<double> grad_r;    // radial component of grad(phi)

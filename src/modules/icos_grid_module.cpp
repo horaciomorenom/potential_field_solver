@@ -5,19 +5,18 @@
 #include <fstream>
 #include <filesystem>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 
-// Returns the index of an already-created midpoint between vertices iv1 and
-// iv2, or -1 if it hasn't been created yet.
-static int find_midpoint(const std::vector<std::array<int, 2>> &parents,
-                         int curr_count, int iv1, int iv2) {
+using Tri = std::array<int, 3>;
+
+// Unique key for the undirected edge {iv1, iv2}, used to look up a shared
+// midpoint vertex. N is the total point count, so lo*N + hi never collides.
+static inline long long edge_key(int iv1, int iv2, int N) {
   int lo = std::min(iv1, iv2), hi = std::max(iv1, iv2);
-  for (int i = 0; i < curr_count; ++i) {
-    if (parents[i][0] == lo && parents[i][1] == hi)
-      return i;
-  }
-  return -1;
+  return static_cast<long long>(lo) * N + hi;
 }
 
 // Helper function to generate filename based on grid level
@@ -97,27 +96,20 @@ static void save_computed_grid(int levels, const SimState &state) {
   }
 }
 
-void IcosGridModule::execute(const RunConfig &cfg, SimState &state) {
-  const int levels = cfg.icos_levels;
-  if (levels < 1)
-    throw std::runtime_error("IcosGridModule: icos_levels must be >= 1, got " +
-                             std::to_string(levels));
-  
-  // Check if precomputed grid exists
-  if (grid_file_exists(levels)) {
-    std::cout << "Loading precomputed grid for level " << levels << "...\n";
-    load_precomputed_grid(levels, state);
-    return;
-  }
+// Builds the icosahedral grid topology: fills coordinate arrays xco/yco/zco
+// (resized to N) and returns the leaf triangle list via `leaf`. Shared by the
+// full-build path and the neighbor-backfill recovery path.
+static void build_icos_topology(int levels, int N, std::vector<double> &xco,
+                                std::vector<double> &yco,
+                                std::vector<double> &zco,
+                                std::vector<Tri> &leaf) {
+  xco.assign(N, 0);
+  yco.assign(N, 0);
+  zco.assign(N, 0);
 
-  const int N = 10 * static_cast<int>(std::pow(4, levels - 1)) + 2;
-  const int tri_count = 2 * (N - 2);
-
-  // Allocate coordinate and area arrays
-  std::vector<double> xco(N, 0), yco(N, 0), zco(N, 0), areas(N, 0);
-
-  // Track which two original vertices each new point bisects
-  std::vector<std::array<int, 2>> parents(N, {-1, -1});
+  // Maps an edge key to the index of the midpoint vertex created on that edge,
+  // so shared edges between adjacent triangles reuse the same vertex.
+  std::unordered_map<long long, int> midpoint_cache;
 
   // --- 12 vertices of the regular icosahedron ---
   const double phi = (1.0 + std::sqrt(5.0)) / 2.0;
@@ -164,7 +156,6 @@ void IcosGridModule::execute(const RunConfig &cfg, SimState &state) {
 
   // --- 20 base triangles (CCW winding) ---
   // Each entry: {v0, v1, v2}
-  using Tri = std::array<int, 3>;
   std::vector<std::vector<Tri>> tris(levels);
   tris[0] = {{0, 1, 8},  {0, 10, 1}, {0, 4, 6},  {0, 8, 4},   {0, 6, 10},
              {1, 7, 5},  {1, 5, 8},  {1, 10, 7}, {2, 9, 3},   {2, 3, 11},
@@ -185,10 +176,11 @@ void IcosGridModule::execute(const RunConfig &cfg, SimState &state) {
 
       // Midpoints, projected back onto the sphere
       auto mid = [&](int a, int b) -> int {
-        int idx = find_midpoint(parents, curr, a, b);
-        if (idx != -1)
-          return idx;
-        idx = curr++;
+        long long key = edge_key(a, b, N);
+        auto it = midpoint_cache.find(key);
+        if (it != midpoint_cache.end())
+          return it->second;
+        int idx = curr++;
         std::vector<double> mp = {0.5 * (xco[a] + xco[b]),
                                   0.5 * (yco[a] + yco[b]),
                                   0.5 * (zco[a] + zco[b])};
@@ -196,7 +188,7 @@ void IcosGridModule::execute(const RunConfig &cfg, SimState &state) {
         xco[idx] = mp[0];
         yco[idx] = mp[1];
         zco[idx] = mp[2];
-        parents[idx] = {std::min(a, b), std::max(a, b)};
+        midpoint_cache[key] = idx;
         return idx;
       };
 
@@ -211,8 +203,126 @@ void IcosGridModule::execute(const RunConfig &cfg, SimState &state) {
     }
   }
 
+  leaf = std::move(tris[levels - 1]);
+}
+
+// Builds unordered adjacency lists from a leaf triangle mesh: two points are
+// neighbors iff they share a triangle edge. Pentagons (the 12 icosahedron
+// vertices) get 5 neighbors, hexagons get 6.
+static std::vector<std::vector<int>>
+neighbors_from_triangles(int N, const std::vector<Tri> &leaf) {
+  std::vector<std::set<int>> adj(N);
+  for (const auto &t : leaf) {
+    int a = t[0], b = t[1], c = t[2];
+    adj[a].insert(b);
+    adj[a].insert(c);
+    adj[b].insert(a);
+    adj[b].insert(c);
+    adj[c].insert(a);
+    adj[c].insert(b);
+  }
+  std::vector<std::vector<int>> neighbors(N);
+  for (int i = 0; i < N; ++i)
+    neighbors[i].assign(adj[i].begin(), adj[i].end());
+  return neighbors;
+}
+
+// Filename for the sidecar neighbor file for a given grid level.
+static std::string get_neighbor_filename(int levels) {
+  return "grids/ico/ico_" + std::to_string(levels) + "_neighbors.csv";
+}
+
+static bool neighbor_file_exists(int levels) {
+  std::ifstream file(get_neighbor_filename(levels));
+  return file.good();
+}
+
+// Saves neighbor lists: one line per point, comma-separated neighbor indices.
+static void save_neighbors(int levels, const SimState &state) {
+  std::string filename = get_neighbor_filename(levels);
+  auto parent = std::filesystem::path(filename).parent_path();
+  if (!parent.empty())
+    std::filesystem::create_directories(parent);
+
+  std::ofstream file(filename);
+  if (!file.is_open())
+    throw std::runtime_error("Cannot open file for saving neighbors: " +
+                             filename);
+
+  for (const auto &nbrs : state.neighbors) {
+    for (size_t k = 0; k < nbrs.size(); ++k) {
+      if (k)
+        file << ",";
+      file << nbrs[k];
+    }
+    file << "\n";
+  }
+}
+
+// Loads neighbor lists written by save_neighbors into state.neighbors.
+static void load_neighbors(int levels, SimState &state) {
+  std::string filename = get_neighbor_filename(levels);
+  std::ifstream file(filename);
+  if (!file.is_open())
+    throw std::runtime_error("Cannot open neighbor file: " + filename);
+
+  state.neighbors.assign(state.point_count, {});
+  std::string line;
+  int i = 0;
+  while (std::getline(file, line) && i < state.point_count) {
+    std::vector<int> nbrs;
+    size_t start = 0;
+    while (start <= line.size()) {
+      size_t comma = line.find(',', start);
+      std::string tok = line.substr(start, comma - start);
+      if (!tok.empty())
+        nbrs.push_back(std::stoi(tok));
+      if (comma == std::string::npos)
+        break;
+      start = comma + 1;
+    }
+    state.neighbors[i] = std::move(nbrs);
+    i++;
+  }
+}
+
+void IcosGridModule::execute(const RunConfig &cfg, SimState &state) {
+  const int levels = cfg.icos_levels;
+  if (levels < 1)
+    throw std::runtime_error("IcosGridModule: icos_levels must be >= 1, got " +
+                             std::to_string(levels));
+  
+  const int N = 10 * static_cast<int>(std::pow(4, levels - 1)) + 2;
+
+  // Check if precomputed grid exists
+  if (grid_file_exists(levels)) {
+    std::cout << "Loading precomputed grid for level " << levels << "...\n";
+    load_precomputed_grid(levels, state);
+
+    // Neighbor adjacency: load the sidecar file if present, otherwise rebuild
+    // the triangle topology once to derive it and back-fill the file.
+    if (neighbor_file_exists(levels)) {
+      load_neighbors(levels, state);
+    } else {
+      std::vector<double> xco, yco, zco;
+      std::vector<Tri> leaf;
+      build_icos_topology(levels, N, xco, yco, zco, leaf);
+      state.neighbors = neighbors_from_triangles(N, leaf);
+      save_neighbors(levels, state);
+    }
+    return;
+  }
+
+  const int tri_count = 2 * (N - 2);
+
+  // --- Build grid topology (coordinates + leaf triangle mesh) ---
+  std::vector<double> xco, yco, zco;
+  std::vector<Tri> leaf;
+  build_icos_topology(levels, N, xco, yco, zco, leaf);
+
+  std::vector<double> areas(N, 0);
+
   // --- Accumulate area from each leaf triangle to its three vertices ---
-  const auto &leaf = tris[levels - 1];
   for (int i = 0; i < tri_count; ++i) {
     int a = leaf[i][0], b = leaf[i][1], c = leaf[i][2];
     std::vector<double> v1{xco[a], yco[a], zco[a]};
@@ -232,7 +342,11 @@ void IcosGridModule::execute(const RunConfig &cfg, SimState &state) {
   temp_state.z = zco;
   temp_state.areas = areas;
   save_computed_grid(levels, temp_state);
-  
+
+  // --- Derive neighbor adjacency from the leaf triangles and persist it ---
+  state.neighbors = neighbors_from_triangles(N, leaf);
+  save_neighbors(levels, state);
+
   // --- Write into SimState ---
   state.point_count = N;
   state.x = std::move(xco);
