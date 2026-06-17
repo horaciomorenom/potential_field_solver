@@ -12,13 +12,28 @@ except ImportError:
     from style import WIDTH_1COL, WIDTH_2COL
 
 
-# Math symbols used in plot headings, keyed by CSV field name.
+# Math symbols used for colorbar labels, keyed by CSV field name.
 _FIELD_SYMBOLS = {
     "potential":  r"$\Psi$",
-    "grad_r":     r"$\partial_r\Psi$",
+    "grad_r":     r"$B_r$",
     "grad_theta": r"$B_\theta$",
     "grad_phi":   r"$B_\phi$",
 }
+
+# Longer descriptive labels used for plot titles (fall back to the symbol).
+_FIELD_TITLES = {
+    "potential": r"magnetic potential $\Psi$",
+}
+
+
+def _title_label(field: str) -> str:
+    """Descriptive title label for a field, defaulting to its math symbol."""
+    return _FIELD_TITLES.get(field, _FIELD_SYMBOLS.get(field, field))
+
+
+def _grid_suffix(grid: str | None) -> str:
+    """' on <grid> grid' for a title, or '' when no grid type was given."""
+    return f" on {grid} grid" if grid else ""
 
 
 # ---------------------------------------------------------------------------
@@ -149,8 +164,10 @@ def plot_grid_3d(data: GridData,
                  color: str = "steelblue",
                  point_size: float = 8.0,
                  wireframe: bool = True,
-                 title: str = "Icosahedral grid",
-                 ax=None):
+                 title: str | None = None,
+                 ax=None,
+                 exact: bool = False,
+                 grid: str | None = None):
     """
     Scatter-plot the grid points on the sphere.
 
@@ -174,7 +191,11 @@ def plot_grid_3d(data: GridData,
 
     ax.scatter(data.x, data.y, data.z, s=point_size, c=color, depthshade=True)
 
-    ax.set_title(f"{title}\n({data.n} points)")
+    if title is None:
+        prefix = "Exact " if exact else ""
+        title = f"{prefix}{grid} grid" if grid else f"{prefix}Grid"
+    count = "" if exact else f"\n({data.n} points)"
+    ax.set_title(f"{title}{count}")
     _style_sphere_axes(ax)
     return fig, ax
 
@@ -185,7 +206,9 @@ def plot_field_3d(data: GridData,
                   point_size: float = 12.0,
                   wireframe: bool = True,
                   title: str | None = None,
-                  ax=None):
+                  ax=None,
+                  exact: bool = False,
+                  grid: str | None = None):
     """
     Scatter-plot grid points coloured by a scalar field.
 
@@ -211,10 +234,13 @@ def plot_field_3d(data: GridData,
     values = data.field(field)
     sc = ax.scatter(data.x, data.y, data.z, s=point_size, c=values,
                     cmap=cmap, depthshade=True)
-    fig.colorbar(sc, ax=ax, shrink=0.6, pad=0.1, label=field)
+    fig.colorbar(sc, ax=ax, shrink=0.6, pad=0.1,
+                 label=_FIELD_SYMBOLS.get(field, field))
 
-    label = _FIELD_SYMBOLS.get(field, field)
-    ax.set_title(title or f"{label} on icosahedral grid\n({data.n} points)")
+    label = _title_label(field)
+    prefix = "Exact " if exact else ""
+    count = "" if exact else f"\n({data.n} points)"
+    ax.set_title(title or f"{prefix}{label}{_grid_suffix(grid)}{count}")
     _style_sphere_axes(ax)
     return fig, ax
 
@@ -225,7 +251,9 @@ def plot_field_2d(data: GridData,
                   levels: int = 20,
                   title: str | None = None,
                   projection: str = "latlon",
-                  ax=None):
+                  ax=None,
+                  exact: bool = False,
+                  grid: str | None = None):
     """
     Plot a scalar field on the sphere as a filled-contour lat/lon map.
 
@@ -274,11 +302,13 @@ def plot_field_2d(data: GridData,
         ax.set_ylabel("latitude (°)")
         ax.grid(linewidth=0.4, color="gray", alpha=0.5)
 
-    fig.colorbar(tc, ax=ax, label=field, shrink=0.8, pad=0.02)
+    fig.colorbar(tc, ax=ax, label=_FIELD_SYMBOLS.get(field, field),
+                 shrink=0.8, pad=0.02)
 
-    proj_label = projection if projected else "lat/lon"
-    label = _FIELD_SYMBOLS.get(field, field)
-    ax.set_title(title or f"{label} — {proj_label} projection\n({data.n} points)")
+    label = _title_label(field)
+    prefix = "Exact " if exact else ""
+    count = "" if exact else f"\n({data.n} points)"
+    ax.set_title(title or f"{prefix}{label}{_grid_suffix(grid)}{count}")
     return fig, ax
 
 
@@ -298,7 +328,9 @@ def plot_tangential_2d(data: GridData,
                        levels: int = 20,
                        projection: str = "latlon",
                        title: str | None = None,
-                       symmetric: bool = True):
+                       symmetric: bool = True,
+                       exact: bool = False,
+                       grid: str | None = None):
     """
     Two-panel lat/lon map of the tangential magnetic-field components
     ``grad_theta`` (B_theta) and ``grad_phi`` (B_phi) side by side.
@@ -325,7 +357,9 @@ def plot_tangential_2d(data: GridData,
         plot_field_2d(data, field=field, cmap=cmap, levels=levels,
                       projection=projection, title=label, ax=ax)
 
-    fig.suptitle(title or f"Tangential magnetic field  ({data.n} points)")
+    name = "Exact tangential magnetic field" if exact else "Tangential magnetic field"
+    count = "" if exact else f"  ({data.n} points)"
+    fig.suptitle(title or f"{name}{_grid_suffix(grid)}{count}")
     fig.tight_layout()
     return fig, tuple(axes)
 
@@ -334,7 +368,9 @@ def plot_tangential_3d(data: GridData,
                        cmap: str = "RdBu_r",
                        point_size: float = 12.0,
                        wireframe: bool = True,
-                       title: str | None = None):
+                       title: str | None = None,
+                       exact: bool = False,
+                       grid: str | None = None):
     """
     Two-panel 3D sphere scatter of the tangential magnetic-field components
     ``grad_theta`` (B_theta) and ``grad_phi`` (B_phi) side by side.
@@ -351,7 +387,9 @@ def plot_tangential_3d(data: GridData,
                       wireframe=wireframe, title=label, ax=ax)
         axes.append(ax)
 
-    fig.suptitle(title or f"Tangential magnetic field  ({data.n} points)")
+    name = "Exact tangential magnetic field" if exact else "Tangential magnetic field"
+    count = "" if exact else f"  ({data.n} points)"
+    fig.suptitle(title or f"{name}{_grid_suffix(grid)}{count}")
     return fig, tuple(axes)
 
 
@@ -366,7 +404,9 @@ def plot_field_quiver_2d(data: GridData,
                          density: int = 24,
                          scale: float | None = None,
                          title: str | None = None,
-                         ax=None):
+                         ax=None,
+                         exact: bool = False,
+                         grid: str | None = None):
     """
     Quiver map of the full magnetic field using all three components.
 
@@ -444,11 +484,11 @@ def plot_field_quiver_2d(data: GridData,
     ax.quiver(px, py, U, V, color="black", scale=scale,
               width=0.0025, pivot="mid")
 
-    proj_label = projection if projected else "lat/lon"
+    name = "Exact magnetic field quiver" if exact else "Magnetic field quiver"
+    count = "" if exact else f"  ({data.n} points)"
     ax.set_title(
-        title or (f"Magnetic field quiver — {proj_label}\n"
-                  f"colour $B_r$, arrows $(B_\\phi, B_\\theta)$  "
-                  f"({data.n} points)")
+        title or (f"{name}{_grid_suffix(grid)}\n"
+                  f"colour $B_r$, arrows $(B_\\phi, B_\\theta)${count}")
     )
     return fig, ax
 
@@ -467,7 +507,9 @@ def plot_field_quiver_3d(data: GridData,
                          length: float = 0.18,
                          wireframe: bool = True,
                          title: str | None = None,
-                         ax=None):
+                         ax=None,
+                         exact: bool = False,
+                         grid: str | None = None):
     """
     3D quiver of the full magnetic field on the sphere.
 
@@ -529,8 +571,9 @@ def plot_field_quiver_3d(data: GridData,
                                norm=plt.Normalize(mag.min(), mag.max()))
     fig.colorbar(sm, ax=ax, shrink=0.6, pad=0.1, label=r"$|B|$")
 
-    ax.set_title(title or (f"Magnetic field quiver  ({len(sel)} arrows / "
-                           f"{data.n} points)"))
+    name = "Exact magnetic field quiver" if exact else "Magnetic field quiver"
+    count = "" if exact else f"  ({len(sel)} arrows / {data.n} points)"
+    ax.set_title(title or f"{name}{_grid_suffix(grid)}{count}")
     _style_sphere_axes(ax)
     return fig, ax
 

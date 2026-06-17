@@ -64,7 +64,7 @@ def parse_args():
     )
     p.add_argument(
         "--cmap",
-        default=None,
+        default="RdBu_r",
         help="Matplotlib colormap (default: RdBu_r for 2d, viridis for 3d)",
     )
     p.add_argument(
@@ -85,6 +85,18 @@ def parse_args():
         metavar="FILE",
         help="Save figure to FILE instead of showing it",
     )
+    p.add_argument(
+        "--exact",
+        action="store_true",
+        help="Mark the title as showing the exact (reference) field",
+    )
+    p.add_argument(
+        "--grid",
+        default=None,
+        metavar="TYPE",
+        help="Grid type to show in the title (e.g. 'icosahedral', 'uniform'). "
+        "Omit to leave the grid type out of the title.",
+    )
     return p.parse_args()
 
 
@@ -100,11 +112,18 @@ def main():
         if args.view == "2d":
             cmap = args.cmap or "RdBu_r"
             fig, _ = plot_tangential_2d(
-                data, cmap=cmap, levels=args.levels, projection=args.projection
+                data,
+                cmap=cmap,
+                levels=args.levels,
+                projection=args.projection,
+                exact=args.exact,
+                grid=args.grid,
             )
         else:
             cmap = args.cmap or "RdBu_r"
-            fig, _ = plot_tangential_3d(data, cmap=cmap)
+            fig, _ = plot_tangential_3d(
+                data, cmap=cmap, exact=args.exact, grid=args.grid
+            )
     elif args.field == "quiver":
         if args.view == "2d":
             cmap = args.cmap or "RdBu_r"
@@ -114,10 +133,14 @@ def main():
                 levels=args.levels,
                 projection=args.projection,
                 density=args.density,
+                exact=args.exact,
+                grid=args.grid,
             )
         else:
             cmap = args.cmap or "viridis"
-            fig, _ = plot_field_quiver_3d(data, cmap=cmap, density=args.density)
+            fig, _ = plot_field_quiver_3d(
+                data, cmap=cmap, density=args.density, exact=args.exact, grid=args.grid
+            )
     elif args.view == "2d":
         if not args.field:
             print("--view 2d requires --field; defaulting to 'potential'.")
@@ -128,13 +151,17 @@ def main():
             cmap=cmap,
             levels=args.levels,
             projection=args.projection,
+            exact=args.exact,
+            grid=args.grid,
         )
     else:
         cmap = args.cmap or "viridis"
         if args.field:
-            fig, ax = plot_field_3d(data, field=args.field, cmap=cmap)
+            fig, ax = plot_field_3d(
+                data, field=args.field, cmap=cmap, exact=args.exact, grid=args.grid
+            )
         else:
-            fig, ax = plot_grid_3d(data)
+            fig, ax = plot_grid_3d(data, exact=args.exact, grid=args.grid)
 
     if args.save:
         out = save_figure(fig, args.save, raster=(args.view != "2d"))

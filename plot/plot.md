@@ -30,6 +30,9 @@ python plot/plot_grid.py outputs/solver/results.csv --field potential --view 2d
 python plot/plot_grid.py outputs/solver/results.csv --field tangential --view 2d
 python plot/plot_grid.py outputs/solver/results.csv --field tangential          # 3D pair
 
+# exact reference field — title prefixed with "Exact"
+python plot/plot_grid.py outputs/exact/exact_5.csv --field potential --view 2d --exact
+
 # save to file instead of opening a window
 python plot/plot_grid.py outputs/solver/results.csv --field potential --view 2d --save fig
 ```
@@ -46,6 +49,8 @@ Pass an explicit `.pdf`, `.png`, `.svg`, … to override.
 | `--cmap` | any [matplotlib colormap](https://matplotlib.org/stable/gallery/color/colormap_reference.html) | `RdBu_r` (2d) / `viridis` (3d) | Colormap |
 | `--levels` | int | `20` | Contour levels (`--view 2d` only) |
 | `--save` | path | _(show window)_ | Save figure. No extension → PDF (2D) / PNG (3D); explicit extension overrides |
+| `--exact` | flag | _(off)_ | Prefix the title with "Exact" and drop the point count from the title |
+| `--grid` | string | _(none)_ | Grid type shown in the title (e.g. `icosahedral`, `uniform`); omit to leave the grid type out |
 
 ## Comparing exact and computed results
 

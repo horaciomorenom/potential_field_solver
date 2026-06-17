@@ -31,7 +31,7 @@ except ImportError:
 # ---------------------------------------------------------------------------
 FIELD_META = {
     "potential":  {"name": r"$\Psi$",            "sym": r"\Psi"},
-    "grad_r":     {"name": r"$\partial_r\Psi$",  "sym": r"\partial_r\Psi"},
+    "grad_r":     {"name": r"$B_r$",  "sym": r"B_r"},
     "grad_theta": {"name": r"$B_\theta$",        "sym": r"B_\theta"},
     "grad_phi":   {"name": r"$B_\phi$",          "sym": r"B_\phi"},
 }
@@ -221,9 +221,10 @@ def plot_deviation_3d(exact: GridData, computed: GridData,
     fig.colorbar(sc, ax=ax, shrink=0.6, pad=0.1, label=cbar_label)
 
     stats = deviation_stats(dev, exact.area)
+    scale_label = " (signed log)" if log else ""
     ax.set_title(
         title or (
-            f"{meta['name']} deviation  ({exact.n} pts)\n"
+            f"{meta['name']} deviation{scale_label}  ({exact.n} pts)\n"
             f"$L_\\infty$={stats['l_inf']:.2e}   "
             f"$L_2$={stats['l2']:.2e}"
         ),
@@ -293,10 +294,10 @@ def plot_deviation_2d(exact: GridData, computed: GridData,
     fig.colorbar(tc, ax=ax, shrink=0.8, pad=0.02, label=cbar_label)
 
     stats = deviation_stats(dev, exact.area)
-    proj_label = projection if projected else "lat/lon"
+    scale_label = " (signed log)" if log else ""
     ax.set_title(
         title or (
-            f"{meta['name']} deviation — {proj_label}  ({exact.n} pts)\n"
+            f"{meta['name']} deviation{scale_label}  ({exact.n} pts)\n"
             f"$L_\\infty$={stats['l_inf']:.2e}   "
             f"$L_2$={stats['l2']:.2e}"
         ),
