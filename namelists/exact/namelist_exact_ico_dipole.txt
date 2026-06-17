@@ -4,7 +4,7 @@
 # The output file is used as reference for Green's function reconstruction.
 
 # Grid
-icos_levels 6
+icos_levels 7
 grid_type icosahedral
 
 # Boundary condition (sets grad_r = B_r on the unit sphere)

@@ -4,7 +4,7 @@
 grid_type icosahedral   # uniform | uniform_cos_theta | icosahedral
 
 # Icosahedral grid: refinement levels (point count = 10*4^(levels-1) + 2)
-icos_levels 6
+icos_levels 7
 
 # Boundary conditions: dipole, tilted_dipole, shifted_dipole
 boundary_conditions tilted_dipole
