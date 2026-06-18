@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.19)
 project(PotentialFieldSolver VERSION 1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -8,13 +8,18 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # cross-file types. clangd auto-discovers it under build/.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Default to Release build
+# Default to Release build (keeps CMake's default Release flags: -O3 -DNDEBUG)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-set(CMAKE_CXX_FLAGS_RELEASE "-O3")
-set(CMAKE_CXX_FLAGS_DEBUG   "-g -O0")
+# CPU tuning. Empty = portable generic build (laptop default). Set to a GCC
+# -march value to target a specific microarchitecture, e.g.:
+#   "native"           - tune for the build machine's own CPU
+#   "skylake-avx512"   - U-M Great Lakes standard nodes (Xeon Gold 6154)
+# Pinning an explicit arch (rather than "native") is preferred on clusters
+# where you compile on a login node but run on compute nodes.
+set(CPU_ARCH "" CACHE STRING "Target CPU microarchitecture for -march (empty = generic)")
 
 # Generate config header (version info available in source)
 configure_file(config.h.in config.h)
