@@ -95,11 +95,17 @@ static void exact_tangential_shifted_dipole(SimState &state) {
     const double z_ph = 0.0;
 
     const double dot_th = dx * x_th + y * y_th + z * z_th;
-    const double dot_ph = dx * x_ph + y * y_ph + z * z_ph;
+    // dot_ph = dx*x_ph + y*y_ph + z*z_ph factors as sin_theta * x0 * sin_phi,
+    // so the 1/sin(theta) metric factor cancels analytically. Using the
+    // cancelled form keeps grad_phi finite at the poles (sin_theta = 0), where
+    // it conventionally vanishes (sin_phi = 0 via the phi = 0 fallback).
+    (void)x_ph;
+    (void)y_ph;
+    (void)z_ph;
 
     state.grad_theta[i] = z_th / D3 - 3.0 * z * dot_th / D5;
-    // (1/sin(theta)) d(psi)/dphi
-    state.grad_phi[i] = (z_ph / D3 - 3.0 * z * dot_ph / D5) / sin_theta;
+    // (1/sin(theta)) d(psi)/dphi, with the sin(theta) cancelled.
+    state.grad_phi[i] = -3.0 * z * x0 * sin_phi / D5;
   }
 }
 
