@@ -12,7 +12,7 @@ boundary_conditions shifted_dipole
 # Pipeline: build grid -> set grad_r -> compute psi 
 # -> compute tangential_field -> write output
 
-modules icos_grid boundary_conds potential output
+modules icos_grid boundary_conds potential tangential_field output
 
 # Output
 write_output true
