@@ -1,0 +1,16 @@
+# Grid parameters
+point_count 64800
+grid_type uniform_theta   # uniform | uniform_cos_theta | icosahedral
+
+
+# Boundary conditions: dipole, tilted_dipole
+boundary_conditions dipole
+
+# Pipeline modules to run (in order)
+# Available: grid, potential, gradient, output
+modules latlon_grid boundary_conds potential tangential_field output
+
+# Output
+write_output true
+output_file outputs/solver/results_unif_cos_shifted_dipole.csv
+

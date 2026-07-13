@@ -1,5 +1,5 @@
 # Grid parameters
-point_count 64800
+point_count 40962
 grid_type uniform   # uniform | uniform_cos | icosahedral
 
 

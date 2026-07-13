@@ -4,7 +4,7 @@
 # The output file is used as reference for Green's function reconstruction.
 
 # Grid
-point_count 64800
+point_count 40962
 grid_type uniform_cos_theta
 
 # Boundary condition (sets grad_r = B_r on the unit sphere)
