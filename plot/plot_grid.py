@@ -97,6 +97,13 @@ def parse_args():
         help="Grid type to show in the title (e.g. 'icosahedral', 'uniform'). "
         "Omit to leave the grid type out of the title.",
     )
+    p.add_argument(
+        "--bc",
+        default=None,
+        metavar="TYPE",
+        help="Boundary-condition / potential type to show in the title "
+        "(e.g. 'Dipole'). Omit to leave it out of the title.",
+    )
     return p.parse_args()
 
 
@@ -118,11 +125,12 @@ def main():
                 projection=args.projection,
                 exact=args.exact,
                 grid=args.grid,
+                bc=args.bc,
             )
         else:
             cmap = args.cmap or "RdBu_r"
             fig, _ = plot_tangential_3d(
-                data, cmap=cmap, exact=args.exact, grid=args.grid
+                data, cmap=cmap, exact=args.exact, grid=args.grid, bc=args.bc
             )
     elif args.field == "quiver":
         if args.view == "2d":
@@ -135,11 +143,13 @@ def main():
                 density=args.density,
                 exact=args.exact,
                 grid=args.grid,
+                bc=args.bc,
             )
         else:
             cmap = args.cmap or "viridis"
             fig, _ = plot_field_quiver_3d(
-                data, cmap=cmap, density=args.density, exact=args.exact, grid=args.grid
+                data, cmap=cmap, density=args.density, exact=args.exact,
+                grid=args.grid, bc=args.bc,
             )
     elif args.view == "2d":
         if not args.field:
@@ -153,12 +163,14 @@ def main():
             projection=args.projection,
             exact=args.exact,
             grid=args.grid,
+            bc=args.bc,
         )
     else:
         cmap = args.cmap or "viridis"
         if args.field:
             fig, ax = plot_field_3d(
-                data, field=args.field, cmap=cmap, exact=args.exact, grid=args.grid
+                data, field=args.field, cmap=cmap, exact=args.exact,
+                grid=args.grid, bc=args.bc,
             )
         else:
             fig, ax = plot_grid_3d(data, exact=args.exact, grid=args.grid)

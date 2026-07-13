@@ -12,14 +12,14 @@ import os
 
 GRID_LABELS = {
     "icosahedral":       "Icosahedral grid",
-    "uniform":           r"Lat-lon grid (uniform $\theta$)",
-    "uniform_cos_theta": r"Lat-lon grid (uniform $\cos\theta$)",
+    "uniform":           "Equiangular Lat-Lon grid",
+    "uniform_cos_theta": "Equal Area Lat-Lon grid",
 }
 
 GRID_LABELS_SHORT = {
     "icosahedral":       r"Icosahedral",
-    "uniform":           r"Lat-lon (uniform $\theta$)",
-    "uniform_cos_theta": r"Lat-lon (uniform $\cos\theta$)",
+    "uniform":           r"Equiangular Lat-Lon",
+    "uniform_cos_theta": r"Equal Area Lat-Lon",
 }
 
 BC_LABELS = {

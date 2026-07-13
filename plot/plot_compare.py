@@ -40,6 +40,12 @@ def parse_args():
     p.add_argument("--log", action="store_true",
                    help="Colour by signed-log of the absolute error "
                         "(magnitude log-scaled, sign shown via diverging cmap)")
+    p.add_argument("--grid", default=None, metavar="TYPE",
+                   help="Grid type to show in the title (e.g. 'icosahedral', "
+                        "'uniform'). Omit to leave the grid type out of the title.")
+    p.add_argument("--bc", default=None, metavar="TYPE",
+                   help="Boundary-condition / potential type to show in the "
+                        "title (e.g. 'Dipole'). Omit to leave it out of the title.")
     p.add_argument("--save",   default=None, metavar="FILE",
                    help="Save figure to FILE instead of showing it")
     return p.parse_args()
@@ -77,10 +83,12 @@ def main():
         fig, ax, _ = plot_deviation_2d(exact, computed, field=args.field,
                                        cmap=args.cmap, levels=args.levels,
                                        projection=args.projection,
-                                       log=args.log)
+                                       log=args.log,
+                                       grid=args.grid, bc=args.bc)
     else:
         fig, ax, _ = plot_deviation_3d(exact, computed, field=args.field,
-                                       cmap=args.cmap, log=args.log)
+                                       cmap=args.cmap, log=args.log,
+                                       grid=args.grid, bc=args.bc)
 
     if args.save:
         out = save_figure(fig, args.save, raster=(args.view != "2d"))

@@ -18,12 +18,14 @@ try:
     from .sphere_plot import (plot_sphere_wireframe, _style_sphere_axes,
                                _make_ax, _make_ax_2d,
                                _build_ll_triangulation,
-                               _interp_to_regular_grid)
+                               _interp_to_regular_grid,
+                               _grid_suffix, _bc_prefix)
 except ImportError:
     from sphere_plot import (plot_sphere_wireframe, _style_sphere_axes,
                               _make_ax, _make_ax_2d,
                               _build_ll_triangulation,
-                              _interp_to_regular_grid)
+                              _interp_to_regular_grid,
+                              _grid_suffix, _bc_prefix)
 
 
 # ---------------------------------------------------------------------------
@@ -186,7 +188,9 @@ def plot_deviation_3d(exact: GridData, computed: GridData,
                       wireframe: bool = True,
                       title: str | None = None,
                       log: bool = False,
-                      ax=None):
+                      ax=None,
+                      grid: str | None = None,
+                      bc: str | None = None):
     """
     Scatter-plot the sphere coloured by (computed - exact) for *field*.
 
@@ -224,7 +228,8 @@ def plot_deviation_3d(exact: GridData, computed: GridData,
     scale_label = " (signed log)" if log else ""
     ax.set_title(
         title or (
-            f"{meta['name']} deviation{scale_label}  ({exact.n} pts)\n"
+            f"{_bc_prefix(bc)}{meta['name']} deviation{scale_label}"
+            f"{_grid_suffix(grid)}  ({exact.n} pts)\n"
             f"$L_\\infty$={stats['l_inf']:.2e}   "
             f"$L_2$={stats['l2']:.2e}"
         ),
@@ -240,7 +245,9 @@ def plot_deviation_2d(exact: GridData, computed: GridData,
                       title: str | None = None,
                       projection: str = "latlon",
                       log: bool = False,
-                      ax=None):
+                      ax=None,
+                      grid: str | None = None,
+                      bc: str | None = None):
     """
     Filled-contour lat/lon map of (computed - exact) for *field*.
 
@@ -297,7 +304,8 @@ def plot_deviation_2d(exact: GridData, computed: GridData,
     scale_label = " (signed log)" if log else ""
     ax.set_title(
         title or (
-            f"{meta['name']} deviation{scale_label}  ({exact.n} pts)\n"
+            f"{_bc_prefix(bc)}{meta['name']} deviation{scale_label}"
+            f"{_grid_suffix(grid)}  ({exact.n} pts)\n"
             f"$L_\\infty$={stats['l_inf']:.2e}   "
             f"$L_2$={stats['l2']:.2e}"
         ),

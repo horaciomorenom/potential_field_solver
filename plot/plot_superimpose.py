@@ -39,8 +39,7 @@ def _figure_title(base_dir: str, infos: list[dict]) -> str:
     bc_raw = next((i["boundary_conditions"] for i in infos
                    if i.get("boundary_conditions")), "")
     bc_str = BC_LABELS.get(bc_raw, bc_raw)
-    label = f" — {bc_str} BC" if bc_str else ""
-    return f"Convergence{label}"
+    return f"Convergence for {bc_str} potential" if bc_str else "Convergence"
 
 
 def _collect_series(base_dir: str) -> list[dict]:
@@ -110,8 +109,8 @@ def plot_superimposed(base_dir: str, save_path: str | None = None):
         linfs = np.array([r["l_inf"] for r in results])
         l2s   = np.array([r["l2"]   for r in results])
 
-        ax_inf.loglog(ns, linfs, "o-", color=color, label=label)
-        ax_l2.loglog( ns, l2s,   "s-", color=color, label=label)
+        ax_inf.loglog(ns, linfs, "o-", color=color, label=label, markersize=2.5)
+        ax_l2.loglog( ns, l2s,   "s-", color=color, label=label, markersize=2.5)
 
         # Anchor reference line to the first point of the first series
         if ref_ns is None:
@@ -123,7 +122,8 @@ def plot_superimposed(base_dir: str, save_path: str | None = None):
         linf0, l2_0, n0 = ref_val
         ref_linf = linf0 * (ref_ns / n0) ** (-0.5)
         ref_l2   = l2_0  * (ref_ns / n0) ** (-0.5)
-        kw = dict(linestyle="--", color="gray", linewidth=1.0, label=r"$O(N^{-1/2})$")
+        kw = dict(linestyle="--", color="gray", linewidth=1.0,
+                  label=r"$O\!\left(N^{\boldsymbol{-}1/2}\right)$")
         ax_inf.loglog(ref_ns, ref_linf, **kw)
         ax_l2.loglog( ref_ns, ref_l2,  **kw)
 
@@ -132,12 +132,19 @@ def plot_superimposed(base_dir: str, save_path: str | None = None):
         ax.set_xlabel("grid points $N$")
         ax.set_ylabel("error")
         ax.set_title(norm)
-        ax.legend(fontsize=9)
-        ax.grid(True, which="both", linewidth=0.4, alpha=0.5)
+        ax.grid(True, which="major", linewidth=0.4, alpha=0.3)
+        ax.grid(True, which="minor", linewidth=0.3, alpha=0.15)
+
+    # Single shared legend below the axes instead of a duplicated, oversized
+    # box on each subplot.
+    handles, labels = ax_inf.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=len(labels),
+               fontsize=7, frameon=False,
+               bbox_to_anchor=(0.5, -0.06))
 
     infos = [s["info"] for s in series_list]
     fig.suptitle(_figure_title(base_dir, infos))
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
 
     if save_path:
         out = save_figure(fig, save_path)

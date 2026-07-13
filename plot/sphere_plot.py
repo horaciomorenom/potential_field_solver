@@ -3,6 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
 from mpl_toolkits.mplot3d import Axes3D  # noqa: F401 (registers 3d projection)
+from matplotlib.ticker import FixedLocator, NullLocator
 
 try:
     from .loader import GridData
@@ -25,15 +26,37 @@ _FIELD_TITLES = {
     "potential": r"magnetic potential $\Psi$",
 }
 
+# Fields that are signed (can be positive or negative) and should therefore
+# be plotted with a colour scale centred on zero. 'area' is always
+# non-negative and is excluded.
+_SIGNED_FIELDS = {"potential", "grad_r", "grad_theta", "grad_phi"}
+
 
 def _title_label(field: str) -> str:
     """Descriptive title label for a field, defaulting to its math symbol."""
     return _FIELD_TITLES.get(field, _FIELD_SYMBOLS.get(field, field))
 
 
+def _symmetric_vlim(field: str, values):
+    """
+    Return (vmin, vmax) symmetric about zero for signed fields, so 0 sits
+    at the centre of a diverging colormap. Returns (None, None) for fields
+    that aren't signed (e.g. 'area'), leaving matplotlib's default scaling.
+    """
+    if field not in _SIGNED_FIELDS:
+        return None, None
+    vmax = float(np.max(np.abs(values))) or 1.0
+    return -vmax, vmax
+
+
 def _grid_suffix(grid: str | None) -> str:
     """' on <grid> grid' for a title, or '' when no grid type was given."""
     return f" on {grid} grid" if grid else ""
+
+
+def _bc_prefix(bc: str | None) -> str:
+    """'<bc> ' for a title, or '' when no boundary-condition type was given."""
+    return f"{bc} " if bc else ""
 
 
 # ---------------------------------------------------------------------------
@@ -208,7 +231,8 @@ def plot_field_3d(data: GridData,
                   title: str | None = None,
                   ax=None,
                   exact: bool = False,
-                  grid: str | None = None):
+                  grid: str | None = None,
+                  bc: str | None = None):
     """
     Scatter-plot grid points coloured by a scalar field.
 
@@ -232,15 +256,16 @@ def plot_field_3d(data: GridData,
         plot_sphere_wireframe(ax)
 
     values = data.field(field)
+    vmin, vmax = _symmetric_vlim(field, values)
     sc = ax.scatter(data.x, data.y, data.z, s=point_size, c=values,
-                    cmap=cmap, depthshade=True)
+                    cmap=cmap, vmin=vmin, vmax=vmax, depthshade=True)
     fig.colorbar(sc, ax=ax, shrink=0.6, pad=0.1,
                  label=_FIELD_SYMBOLS.get(field, field))
 
     label = _title_label(field)
     prefix = "Exact " if exact else ""
     count = "" if exact else f"\n({data.n} points)"
-    ax.set_title(title or f"{prefix}{label}{_grid_suffix(grid)}{count}")
+    ax.set_title(title or f"{prefix}{_bc_prefix(bc)}{label}{_grid_suffix(grid)}{count}")
     _style_sphere_axes(ax)
     return fig, ax
 
@@ -253,7 +278,8 @@ def plot_field_2d(data: GridData,
                   projection: str = "latlon",
                   ax=None,
                   exact: bool = False,
-                  grid: str | None = None):
+                  grid: str | None = None,
+                  bc: str | None = None):
     """
     Plot a scalar field on the sphere as a filled-contour lat/lon map.
 
@@ -286,14 +312,17 @@ def plot_field_2d(data: GridData,
 
     lon = np.degrees(np.arctan2(data.y, data.x))            # [-180, 180]
     lat = np.degrees(np.arcsin(np.clip(data.z, -1.0, 1.0))) # [ -90,  90]
+    vmin, vmax = _symmetric_vlim(field, data.field(field))
     tri, values = _build_ll_triangulation(lon, lat, data.field(field))
 
     if projected:
         lon_g, lat_g, z_g = _interp_to_regular_grid(tri, values)
-        tc = ax.pcolormesh(lon_g, lat_g, z_g, cmap=cmap, shading="gouraud")
+        tc = ax.pcolormesh(lon_g, lat_g, z_g, cmap=cmap, shading="gouraud",
+                           vmin=vmin, vmax=vmax)
         ax.grid(True)
     else:
-        tc = ax.tricontourf(tri, values, levels=levels, cmap=cmap)
+        tc = ax.tricontourf(tri, values, levels=levels, cmap=cmap,
+                            vmin=vmin, vmax=vmax)
         ax.set_xlim(-180, 180)
         ax.set_ylim(-90, 90)
         ax.set_xticks(range(-180, 181, 60))
@@ -308,7 +337,7 @@ def plot_field_2d(data: GridData,
     label = _title_label(field)
     prefix = "Exact " if exact else ""
     count = "" if exact else f"\n({data.n} points)"
-    ax.set_title(title or f"{prefix}{label}{_grid_suffix(grid)}{count}")
+    ax.set_title(title or f"{prefix}{_bc_prefix(bc)}{label}{_grid_suffix(grid)}{count}")
     return fig, ax
 
 
@@ -330,7 +359,8 @@ def plot_tangential_2d(data: GridData,
                        title: str | None = None,
                        symmetric: bool = True,
                        exact: bool = False,
-                       grid: str | None = None):
+                       grid: str | None = None,
+                       bc: str | None = None):
     """
     Two-panel lat/lon map of the tangential magnetic-field components
     ``grad_theta`` (B_theta) and ``grad_phi`` (B_phi) side by side.
@@ -359,7 +389,7 @@ def plot_tangential_2d(data: GridData,
 
     name = "Exact tangential magnetic field" if exact else "Tangential magnetic field"
     count = "" if exact else f"  ({data.n} points)"
-    fig.suptitle(title or f"{name}{_grid_suffix(grid)}{count}")
+    fig.suptitle(title or f"{_bc_prefix(bc)}{name}{_grid_suffix(grid)}{count}")
     fig.tight_layout()
     return fig, tuple(axes)
 
@@ -370,7 +400,8 @@ def plot_tangential_3d(data: GridData,
                        wireframe: bool = True,
                        title: str | None = None,
                        exact: bool = False,
-                       grid: str | None = None):
+                       grid: str | None = None,
+                       bc: str | None = None):
     """
     Two-panel 3D sphere scatter of the tangential magnetic-field components
     ``grad_theta`` (B_theta) and ``grad_phi`` (B_phi) side by side.
@@ -389,7 +420,7 @@ def plot_tangential_3d(data: GridData,
 
     name = "Exact tangential magnetic field" if exact else "Tangential magnetic field"
     count = "" if exact else f"  ({data.n} points)"
-    fig.suptitle(title or f"{name}{_grid_suffix(grid)}{count}")
+    fig.suptitle(title or f"{_bc_prefix(bc)}{name}{_grid_suffix(grid)}{count}")
     return fig, tuple(axes)
 
 
@@ -406,7 +437,8 @@ def plot_field_quiver_2d(data: GridData,
                          title: str | None = None,
                          ax=None,
                          exact: bool = False,
-                         grid: str | None = None):
+                         grid: str | None = None,
+                         bc: str | None = None):
     """
     Quiver map of the full magnetic field using all three components.
 
@@ -487,7 +519,7 @@ def plot_field_quiver_2d(data: GridData,
     name = "Exact magnetic field quiver" if exact else "Magnetic field quiver"
     count = "" if exact else f"  ({data.n} points)"
     ax.set_title(
-        title or (f"{name}{_grid_suffix(grid)}\n"
+        title or (f"{_bc_prefix(bc)}{name}{_grid_suffix(grid)}\n"
                   f"colour $B_r$, arrows $(B_\\phi, B_\\theta)${count}")
     )
     return fig, ax
@@ -509,7 +541,8 @@ def plot_field_quiver_3d(data: GridData,
                          title: str | None = None,
                          ax=None,
                          exact: bool = False,
-                         grid: str | None = None):
+                         grid: str | None = None,
+                         bc: str | None = None):
     """
     3D quiver of the full magnetic field on the sphere.
 
@@ -573,7 +606,7 @@ def plot_field_quiver_3d(data: GridData,
 
     name = "Exact magnetic field quiver" if exact else "Magnetic field quiver"
     count = "" if exact else f"  ({len(sel)} arrows / {data.n} points)"
-    ax.set_title(title or f"{name}{_grid_suffix(grid)}{count}")
+    ax.set_title(title or f"{_bc_prefix(bc)}{name}{_grid_suffix(grid)}{count}")
     _style_sphere_axes(ax)
     return fig, ax
 
@@ -583,10 +616,16 @@ def plot_field_quiver_3d(data: GridData,
 # ---------------------------------------------------------------------------
 
 def _style_sphere_axes(ax):
-    ax.set_xlabel("x"); ax.set_ylabel("y"); ax.set_zlabel("z")
+    ax.set_xlabel("x", fontsize=7, labelpad=-6)
+    ax.set_ylabel("y", fontsize=7, labelpad=-6)
+    ax.set_zlabel("z", fontsize=7, labelpad=-6)
     lim = 1.1
     ax.set_xlim(-lim, lim)
     ax.set_ylim(-lim, lim)
     ax.set_zlim(-lim, lim)
     ax.set_box_aspect((1, 1, 1))
-    ax.tick_params(labelsize=7)
+    for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+        axis.set_major_locator(FixedLocator([-1, -0.5, 0, 0.5, 1]))
+        axis.set_minor_locator(NullLocator())
+    ax.tick_params(labelsize=6, which="both", pad=-2)
+    ax.title.set_fontsize(9)

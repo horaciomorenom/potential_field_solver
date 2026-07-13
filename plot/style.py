@@ -60,8 +60,6 @@ OUTPUT
   RASTER_DPI                DPI for raster (PNG) output
 """
 import os
-import shutil
-import warnings
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -93,13 +91,11 @@ STYLE: dict = {
     # Render every label/title with LaTeX so figure text matches the body
     # text and equations of a LaTeX manuscript.  apply_style() falls back to
     # mathtext automatically if no LaTeX toolchain is found.
-    "text.usetex":              True,
-    "text.latex.preamble":      r"\usepackage{amsmath}"
-                                r"\usepackage{amssymb}"
-                                r"\usepackage[T1]{fontenc}"
-                                # make bare underscores in text mode harmless
-                                # (field names like grad_r appear in titles)
-                                r"\usepackage[strings]{underscore}",
+    # Real LaTeX (usetex=True) invokes an external latex+dvipng toolchain per
+    # unique string and caches the rendered bitmaps on disk; a corrupted cache
+    # entry silently drops glyphs (e.g. minus signs) without erroring. Using
+    # Matplotlib's built-in mathtext avoids that external dependency entirely.
+    "text.usetex":              False,
 
     # --- Fonts ---
     "font.family":              "serif",
@@ -189,27 +185,9 @@ SAVEFIG_KW: dict = {
 _RASTER_EXTS = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
 
 
-def _latex_available() -> bool:
-    """True if a usable LaTeX toolchain (latex + dvipng) is on PATH."""
-    return bool(shutil.which("latex") and shutil.which("dvipng"))
-
-
 def apply_style() -> None:
-    """Push STYLE into matplotlib's global rcParams.
-
-    If ``text.usetex`` is requested but no LaTeX toolchain is found, usetex is
-    disabled and matplotlib's built-in mathtext (Computer Modern) is used
-    instead, so figures still render with a LaTeX-like serif look.
-    """
+    """Push STYLE into matplotlib's global rcParams."""
     plt.rcParams.update(STYLE)
-    if STYLE.get("text.usetex") and not _latex_available():
-        plt.rcParams["text.usetex"] = False
-        warnings.warn(
-            "LaTeX toolchain (latex + dvipng) not found; falling back to "
-            "matplotlib mathtext. Figures still use a serif Computer Modern "
-            "look but may differ slightly from a LaTeX manuscript.",
-            stacklevel=2,
-        )
 
 
 def save_figure(fig, path: str, raster: bool = False):
