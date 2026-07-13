@@ -21,9 +21,11 @@ import sys
 import matplotlib.pyplot as plt
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(__file__))
-from metadata import read_run_info, build_title
-from style import apply_style, save_figure, WIDTH_2COL
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from plot.metadata import read_run_info, build_title
+from plot.style import (apply_style, add_reference_slope, figsize,
+                        WIDTH_2COL)
+from plot.cli import add_save_arg, finish
 
 
 # ---------------------------------------------------------------------------
@@ -65,23 +67,23 @@ def _module_names(fieldnames):
 def _add_reference_slopes(ax, n_points, anchor_time):
     """Add O(N) and O(N^2) reference slopes anchored to the first data point."""
     n_ref = np.array([n_points[0], n_points[-1]])
-    t_ref_n = anchor_time * (n_ref / n_ref[0])
-    ax.plot(n_ref, t_ref_n, "k--", alpha=0.4, linewidth=1, label=r"$O(N)$")
-    t_ref_n2 = anchor_time * (n_ref / n_ref[0]) ** 2
-    ax.plot(n_ref, t_ref_n2, "k:", alpha=0.4, linewidth=1, label=r"$O(N^2)$")
+    add_reference_slope(ax, n_ref, anchor_time, 1, label=r"$O(N)$",
+                        color="k", linestyle="--", alpha=0.4, linewidth=1)
+    add_reference_slope(ax, n_ref, anchor_time, 2, label=r"$O(N^2)$",
+                        color="k", linestyle=":", alpha=0.4, linewidth=1)
 
 
-def plot_timing(data_dir: str, title: str = None, filter_modules=None,
+def plot_timing(fieldnames, rows, title: str = None, filter_modules=None,
                 integration_method: str = None):
-    """Create timing plots and return (fig, axes, rows).
+    """Create timing plots and return (fig, axes).
 
     Parameters
     ----------
+    fieldnames, rows : output of load_summary()
     filter_modules : list[str] or None
         If given, plot only these modules (each gets its own log-log panel)
         instead of the default total + stacked-bar layout.
     """
-    fieldnames, rows = load_summary(data_dir)
     all_modules = _module_names(fieldnames)
 
     n_points = np.array([int(r["n_points"]) for r in rows], dtype=float)
@@ -121,10 +123,10 @@ def plot_timing(data_dir: str, title: str = None, filter_modules=None,
         if title:
             fig.suptitle(title)
         fig.tight_layout()
-        return fig, axes, rows
+        return fig, axes
 
     # ----- Default view: total time + stacked bar breakdown -----
-    fig, axes = plt.subplots(1, 2, figsize=(WIDTH_2COL, WIDTH_2COL * 0.42))
+    fig, axes = plt.subplots(1, 2, figsize=figsize(WIDTH_2COL, 0.42))
 
     # --- Left panel: total runtime (log-log) with reference slopes ---
     ax = axes[0]
@@ -168,7 +170,7 @@ def plot_timing(data_dir: str, title: str = None, filter_modules=None,
         fig.suptitle(title)
 
     fig.tight_layout()
-    return fig, axes, rows
+    return fig, axes
 
 
 # ---------------------------------------------------------------------------
@@ -179,16 +181,15 @@ def parse_args():
     p = argparse.ArgumentParser(description="Plot timing benchmark results.")
     p.add_argument("data_dir",
                    help="Directory containing summary.csv and run_info.txt")
-    p.add_argument("--save", default=None, metavar="FILE",
-                   help="Save figure to FILE instead of showing it")
+    add_save_arg(p)
     p.add_argument("--modules", nargs="+", default=None, metavar="MOD",
                    help="Plot only these modules (e.g. --modules potential icos_grid)")
     return p.parse_args()
 
 
 def main():
-    apply_style()
     args = parse_args()
+    apply_style()
 
     info = read_run_info(args.data_dir)
     title = build_title(info, "Timing", show_repeats=True,
@@ -217,15 +218,10 @@ def main():
               f"{float(r['mean_total_ms']):>10.3f} "
               f"{float(r['std_total_ms']):>10.3f}{mod_vals}")
 
-    fig, axes, _ = plot_timing(args.data_dir, title=title,
-                               filter_modules=filter_modules)
+    fig, _ = plot_timing(fieldnames, rows, title=title,
+                         filter_modules=filter_modules)
 
-    if args.save:
-        os.makedirs(os.path.dirname(args.save) or ".", exist_ok=True)
-        out = save_figure(fig, args.save)
-        print(f"\nSaved to {out}")
-    else:
-        plt.show()
+    finish(fig, args.save)
 
 
 if __name__ == "__main__":

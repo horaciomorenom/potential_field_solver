@@ -61,14 +61,14 @@ EXACT_CSV="$RESULTS_DIR/exact_${MAX_LEVELS}.csv"
 RECON_CSV="$RESULTS_DIR/reconstruction_${MAX_LEVELS}.csv"
 
 echo "  error_3d.png"
-python "$SCRIPT_DIR/plot/plot_compare.py" \
+python "$SCRIPT_DIR/plot/plot_field.py" \
     "$EXACT_CSV" "$RECON_CSV" \
     --save "$PLOTS_DIR/error_3d.png" \
     --view 3d \
     --projection mollweide
 
 echo "  error_2d.png"
-python "$SCRIPT_DIR/plot/plot_compare.py" \
+python "$SCRIPT_DIR/plot/plot_field.py" \
     "$EXACT_CSV" "$RECON_CSV" \
     --save "$PLOTS_DIR/error_2d.png" \
     --view 2d \

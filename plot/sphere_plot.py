@@ -5,36 +5,9 @@ import matplotlib.tri as mtri
 from mpl_toolkits.mplot3d import Axes3D  # noqa: F401 (registers 3d projection)
 from matplotlib.ticker import FixedLocator, NullLocator
 
-try:
-    from .loader import GridData
-    from .style import WIDTH_1COL, WIDTH_2COL
-except ImportError:
-    from loader import GridData
-    from style import WIDTH_1COL, WIDTH_2COL
-
-
-# Math symbols used for colorbar labels, keyed by CSV field name.
-_FIELD_SYMBOLS = {
-    "potential":  r"$\Psi$",
-    "grad_r":     r"$B_r$",
-    "grad_theta": r"$B_\theta$",
-    "grad_phi":   r"$B_\phi$",
-}
-
-# Longer descriptive labels used for plot titles (fall back to the symbol).
-_FIELD_TITLES = {
-    "potential": r"magnetic potential $\Psi$",
-}
-
-# Fields that are signed (can be positive or negative) and should therefore
-# be plotted with a colour scale centred on zero. 'area' is always
-# non-negative and is excluded.
-_SIGNED_FIELDS = {"potential", "grad_r", "grad_theta", "grad_phi"}
-
-
-def _title_label(field: str) -> str:
-    """Descriptive title label for a field, defaulting to its math symbol."""
-    return _FIELD_TITLES.get(field, _FIELD_SYMBOLS.get(field, field))
+from .loader import GridData
+from .metadata import field_symbol, field_title, is_signed, TANGENTIAL_FIELDS
+from .style import WIDTH_1COL, WIDTH_2COL, figsize
 
 
 def _symmetric_vlim(field: str, values):
@@ -43,20 +16,41 @@ def _symmetric_vlim(field: str, values):
     at the centre of a diverging colormap. Returns (None, None) for fields
     that aren't signed (e.g. 'area'), leaving matplotlib's default scaling.
     """
-    if field not in _SIGNED_FIELDS:
+    if not is_signed(field):
         return None, None
     vmax = float(np.max(np.abs(values))) or 1.0
     return -vmax, vmax
 
 
-def _grid_suffix(grid: str | None) -> str:
-    """' on <grid> grid' for a title, or '' when no grid type was given."""
-    return f" on {grid} grid" if grid else ""
+def _projected(projection: str | None) -> bool:
+    """True when *projection* is a matplotlib map projection (not lat/lon)."""
+    return projection in ("mollweide", "hammer")
 
 
-def _bc_prefix(bc: str | None) -> str:
-    """'<bc> ' for a title, or '' when no boundary-condition type was given."""
-    return f"{bc} " if bc else ""
+def _require_sphere(data: GridData, what: str) -> None:
+    """Raise if *data* is not a spherical grid (all z == 0)."""
+    if not np.any(data.z != 0):
+        raise ValueError(
+            f"{what} requires a spherical grid (z != 0). "
+            "Use 'icos_grid' in your namelist instead of 'grid'."
+        )
+
+
+def _default_title(label: str, *, exact: bool = False, bc: str | None = None,
+                   grid: str | None = None, count: str | None = None,
+                   count_sep: str = "\n") -> str:
+    """
+    Assemble the standard figure title:
+    ``<Exact ><bc ><label> on <grid> grid<sep>(<count>)``.
+
+    *count* (e.g. ``"40962 points"``) is dropped for exact reference fields.
+    """
+    title = ("Exact " if exact else "") + (f"{bc} " if bc else "") + label
+    if grid:
+        title += f" on {grid} grid"
+    if count and not exact:
+        title += f"{count_sep}({count})"
+    return title
 
 
 # ---------------------------------------------------------------------------
@@ -142,15 +136,54 @@ def _interp_to_regular_grid(tri, values, nlon=361, nlat=181):
     return lon_grid_rad, lat_grid_rad, z_grid
 
 
-def _make_ax(ax, figsize=(WIDTH_1COL, WIDTH_1COL * 0.92)):
+def _style_latlon_axes(ax):
+    """Standard limits, ticks, labels and grid for an equirectangular map."""
+    ax.set_xlim(-180, 180)
+    ax.set_ylim(-90, 90)
+    ax.set_xticks(range(-180, 181, 60))
+    ax.set_yticks(range(-90, 91, 30))
+    ax.set_xlabel("longitude (°)")
+    ax.set_ylabel("latitude (°)")
+    ax.grid(linewidth=0.4, color="gray", alpha=0.5)
+
+
+def _draw_scalar_map(fig, ax, lon, lat, values, *, projected: bool,
+                     cmap: str, levels: int, vmin=None, vmax=None,
+                     cbar_label: str = ""):
+    """
+    Draw a scalar field as a 2D map into *ax* and attach a colorbar.
+
+    Builds the seam-masked triangulation, then renders either a gouraud
+    pcolormesh on a projected (mollweide/hammer) axes or a tricontourf on a
+    plain equirectangular axes, with the standard axis styling.
+
+    Returns the mappable (for further customisation if needed).
+    """
+    tri, val_aug = _build_ll_triangulation(lon, lat, values)
+
+    if projected:
+        lon_g, lat_g, z_g = _interp_to_regular_grid(tri, val_aug)
+        m = ax.pcolormesh(lon_g, lat_g, z_g, cmap=cmap, shading="gouraud",
+                          vmin=vmin, vmax=vmax)
+        ax.grid(True)
+    else:
+        m = ax.tricontourf(tri, val_aug, levels=levels, cmap=cmap,
+                           vmin=vmin, vmax=vmax)
+        _style_latlon_axes(ax)
+
+    fig.colorbar(m, ax=ax, label=cbar_label, shrink=0.8, pad=0.02)
+    return m
+
+
+def _make_ax(ax, size=figsize(WIDTH_1COL, 0.92)):
     """Return an existing Axes3D or create one."""
     if ax is not None:
         return ax.get_figure(), ax
-    fig = plt.figure(figsize=figsize)
+    fig = plt.figure(figsize=size)
     return fig, fig.add_subplot(111, projection="3d")
 
 
-def _make_ax_2d(ax, figsize=(WIDTH_2COL, WIDTH_2COL * 0.5), projection=None):
+def _make_ax_2d(ax, size=figsize(WIDTH_2COL, 0.5), projection=None):
     """Return an existing 2D Axes or create one.
 
     Parameters
@@ -160,11 +193,11 @@ def _make_ax_2d(ax, figsize=(WIDTH_2COL, WIDTH_2COL * 0.5), projection=None):
     """
     if ax is not None:
         return ax.get_figure(), ax
-    if projection in ("mollweide", "hammer"):
-        fig = plt.figure(figsize=figsize)
+    if _projected(projection):
+        fig = plt.figure(figsize=size)
         ax = fig.add_subplot(111, projection=projection)
         return fig, ax
-    fig, ax = plt.subplots(figsize=figsize)
+    fig, ax = plt.subplots(figsize=size)
     return fig, ax
 
 
@@ -214,11 +247,9 @@ def plot_grid_3d(data: GridData,
 
     ax.scatter(data.x, data.y, data.z, s=point_size, c=color, depthshade=True)
 
-    if title is None:
-        prefix = "Exact " if exact else ""
-        title = f"{prefix}{grid} grid" if grid else f"{prefix}Grid"
-    count = "" if exact else f"\n({data.n} points)"
-    ax.set_title(f"{title}{count}")
+    ax.set_title(title or _default_title(
+        f"{grid} grid" if grid else "Grid",
+        exact=exact, count=f"{data.n} points"))
     _style_sphere_axes(ax)
     return fig, ax
 
@@ -259,13 +290,11 @@ def plot_field_3d(data: GridData,
     vmin, vmax = _symmetric_vlim(field, values)
     sc = ax.scatter(data.x, data.y, data.z, s=point_size, c=values,
                     cmap=cmap, vmin=vmin, vmax=vmax, depthshade=True)
-    fig.colorbar(sc, ax=ax, shrink=0.6, pad=0.1,
-                 label=_FIELD_SYMBOLS.get(field, field))
+    fig.colorbar(sc, ax=ax, shrink=0.6, pad=0.1, label=field_symbol(field))
 
-    label = _title_label(field)
-    prefix = "Exact " if exact else ""
-    count = "" if exact else f"\n({data.n} points)"
-    ax.set_title(title or f"{prefix}{_bc_prefix(bc)}{label}{_grid_suffix(grid)}{count}")
+    ax.set_title(title or _default_title(
+        field_title(field), exact=exact, bc=bc, grid=grid,
+        count=f"{data.n} points"))
     _style_sphere_axes(ax)
     return fig, ax
 
@@ -301,56 +330,26 @@ def plot_field_2d(data: GridData,
     -------
     fig, ax
     """
-    if not np.any(data.z != 0):
-        raise ValueError(
-            "--view 2d requires a spherical grid (z != 0). "
-            "Use 'icos_grid' in your namelist instead of 'grid'."
-        )
+    _require_sphere(data, "--view 2d")
 
-    projected = projection in ("mollweide", "hammer")
+    projected = _projected(projection)
     fig, ax = _make_ax_2d(ax, projection=projection if projected else None)
 
-    lon = np.degrees(np.arctan2(data.y, data.x))            # [-180, 180]
-    lat = np.degrees(np.arcsin(np.clip(data.z, -1.0, 1.0))) # [ -90,  90]
-    vmin, vmax = _symmetric_vlim(field, data.field(field))
-    tri, values = _build_ll_triangulation(lon, lat, data.field(field))
+    values = data.field(field)
+    vmin, vmax = _symmetric_vlim(field, values)
+    _draw_scalar_map(fig, ax, data.lon, data.lat, values,
+                     projected=projected, cmap=cmap, levels=levels,
+                     vmin=vmin, vmax=vmax, cbar_label=field_symbol(field))
 
-    if projected:
-        lon_g, lat_g, z_g = _interp_to_regular_grid(tri, values)
-        tc = ax.pcolormesh(lon_g, lat_g, z_g, cmap=cmap, shading="gouraud",
-                           vmin=vmin, vmax=vmax)
-        ax.grid(True)
-    else:
-        tc = ax.tricontourf(tri, values, levels=levels, cmap=cmap,
-                            vmin=vmin, vmax=vmax)
-        ax.set_xlim(-180, 180)
-        ax.set_ylim(-90, 90)
-        ax.set_xticks(range(-180, 181, 60))
-        ax.set_yticks(range(-90, 91, 30))
-        ax.set_xlabel("longitude (°)")
-        ax.set_ylabel("latitude (°)")
-        ax.grid(linewidth=0.4, color="gray", alpha=0.5)
-
-    fig.colorbar(tc, ax=ax, label=_FIELD_SYMBOLS.get(field, field),
-                 shrink=0.8, pad=0.02)
-
-    label = _title_label(field)
-    prefix = "Exact " if exact else ""
-    count = "" if exact else f"\n({data.n} points)"
-    ax.set_title(title or f"{prefix}{_bc_prefix(bc)}{label}{_grid_suffix(grid)}{count}")
+    ax.set_title(title or _default_title(
+        field_title(field), exact=exact, bc=bc, grid=grid,
+        count=f"{data.n} points"))
     return fig, ax
 
 
 # ---------------------------------------------------------------------------
 # Tangential magnetic-field panels (B_theta and B_phi side by side)
 # ---------------------------------------------------------------------------
-
-# B = -grad(psi); grad_theta / grad_phi are the tangential field components.
-_TANGENTIAL_FIELDS = (
-    ("grad_theta", r"$B_\theta$"),
-    ("grad_phi",   r"$B_\phi$"),
-)
-
 
 def plot_tangential_2d(data: GridData,
                        cmap: str = "RdBu_r",
@@ -378,18 +377,17 @@ def plot_tangential_2d(data: GridData,
     -------
     fig, (ax_theta, ax_phi)
     """
-    projected = projection in ("mollweide", "hammer")
-    subplot_kw = {"projection": projection} if projected else {}
-    fig, axes = plt.subplots(1, 2, figsize=(WIDTH_2COL, WIDTH_2COL * 0.36),
+    subplot_kw = {"projection": projection} if _projected(projection) else {}
+    fig, axes = plt.subplots(1, 2, figsize=figsize(WIDTH_2COL, 0.36),
                              subplot_kw=subplot_kw)
 
-    for ax, (field, label) in zip(axes, _TANGENTIAL_FIELDS):
+    for ax, (field, label) in zip(axes, TANGENTIAL_FIELDS):
         plot_field_2d(data, field=field, cmap=cmap, levels=levels,
                       projection=projection, title=label, ax=ax)
 
-    name = "Exact tangential magnetic field" if exact else "Tangential magnetic field"
-    count = "" if exact else f"  ({data.n} points)"
-    fig.suptitle(title or f"{_bc_prefix(bc)}{name}{_grid_suffix(grid)}{count}")
+    fig.suptitle(title or _default_title(
+        "Tangential magnetic field", exact=exact, bc=bc, grid=grid,
+        count=f"{data.n} points", count_sep="  "))
     fig.tight_layout()
     return fig, tuple(axes)
 
@@ -410,17 +408,17 @@ def plot_tangential_3d(data: GridData,
     -------
     fig, (ax_theta, ax_phi)
     """
-    fig = plt.figure(figsize=(WIDTH_2COL, WIDTH_2COL * 0.5))
+    fig = plt.figure(figsize=figsize(WIDTH_2COL, 0.5))
     axes = []
-    for i, (field, label) in enumerate(_TANGENTIAL_FIELDS):
+    for i, (field, label) in enumerate(TANGENTIAL_FIELDS):
         ax = fig.add_subplot(1, 2, i + 1, projection="3d")
         plot_field_3d(data, field=field, cmap=cmap, point_size=point_size,
                       wireframe=wireframe, title=label, ax=ax)
         axes.append(ax)
 
-    name = "Exact tangential magnetic field" if exact else "Tangential magnetic field"
-    count = "" if exact else f"  ({data.n} points)"
-    fig.suptitle(title or f"{_bc_prefix(bc)}{name}{_grid_suffix(grid)}{count}")
+    fig.suptitle(title or _default_title(
+        "Tangential magnetic field", exact=exact, bc=bc, grid=grid,
+        count=f"{data.n} points", count_sep="  "))
     return fig, tuple(axes)
 
 
@@ -465,38 +463,19 @@ def plot_field_quiver_2d(data: GridData,
     -------
     fig, ax
     """
-    if not np.any(data.z != 0):
-        raise ValueError("quiver requires a spherical grid (z != 0).")
+    _require_sphere(data, "quiver")
 
-    projected = projection in ("mollweide", "hammer")
+    projected = _projected(projection)
     fig, ax = _make_ax_2d(ax, projection=projection if projected else None)
 
-    lon = np.degrees(np.arctan2(data.y, data.x))            # [-180, 180]
-    lat = np.degrees(np.arcsin(np.clip(data.z, -1.0, 1.0))) # [ -90,  90]
+    lon, lat = data.lon, data.lat
 
     # --- radial component as background ---------------------------------
-    tri_r, br = _build_ll_triangulation(lon, lat, data.grad_r)
-    vmax = np.max(np.abs(data.grad_r))
-    if vmax == 0:
-        vmax = 1.0
-
-    if projected:
-        lon_g, lat_g, br_g = _interp_to_regular_grid(tri_r, br)
-        bg = ax.pcolormesh(lon_g, lat_g, br_g, cmap=cmap, shading="gouraud",
-                           vmin=-vmax, vmax=vmax)
-        ax.grid(True)
-    else:
-        bg = ax.tricontourf(tri_r, br, levels=levels, cmap=cmap,
-                            vmin=-vmax, vmax=vmax)
-        ax.set_xlim(-180, 180)
-        ax.set_ylim(-90, 90)
-        ax.set_xticks(range(-180, 181, 60))
-        ax.set_yticks(range(-90, 91, 30))
-        ax.set_xlabel("longitude (°)")
-        ax.set_ylabel("latitude (°)")
-        ax.grid(linewidth=0.4, color="gray", alpha=0.5)
-
-    fig.colorbar(bg, ax=ax, label=r"$B_r$ (grad_r)", shrink=0.8, pad=0.02)
+    vmin, vmax = _symmetric_vlim("grad_r", data.grad_r)
+    _draw_scalar_map(fig, ax, lon, lat, data.grad_r,
+                     projected=projected, cmap=cmap, levels=levels,
+                     vmin=vmin, vmax=vmax,
+                     cbar_label=r"$B_r$ (grad_r)")
 
     # --- tangential components as arrows ---------------------------------
     tri_u, u_aug = _build_ll_triangulation(lon, lat,  data.grad_phi)    # east
@@ -516,12 +495,10 @@ def plot_field_quiver_2d(data: GridData,
     ax.quiver(px, py, U, V, color="black", scale=scale,
               width=0.0025, pivot="mid")
 
-    name = "Exact magnetic field quiver" if exact else "Magnetic field quiver"
-    count = "" if exact else f"  ({data.n} points)"
-    ax.set_title(
-        title or (f"{_bc_prefix(bc)}{name}{_grid_suffix(grid)}\n"
-                  f"colour $B_r$, arrows $(B_\\phi, B_\\theta)${count}")
-    )
+    ax.set_title(title or _default_title(
+        "Magnetic field quiver", exact=exact, bc=bc, grid=grid,
+        count=f"{data.n} points", count_sep="  ")
+        + "\ncolour $B_r$, arrows $(B_\\phi, B_\\theta)$")
     return fig, ax
 
 
@@ -566,16 +543,14 @@ def plot_field_quiver_3d(data: GridData,
     -------
     fig, ax
     """
-    if not np.any(data.z != 0):
-        raise ValueError("quiver requires a spherical grid (z != 0).")
+    _require_sphere(data, "quiver")
 
     fig, ax = _make_ax(ax)
     if wireframe:
         plot_sphere_wireframe(ax)
 
-    lon = np.degrees(np.arctan2(data.y, data.x))
-    lat = np.degrees(np.arcsin(np.clip(data.z, -1.0, 1.0)))
-    sel = _subsample_indices(lon, lat, max(2, density), max(2, density // 2))
+    sel = _subsample_indices(data.lon, data.lat,
+                             max(2, density), max(2, density // 2))
 
     x, y, z = data.x[sel], data.y[sel], data.z[sel]
     br, bth, bph = data.grad_r[sel], data.grad_theta[sel], data.grad_phi[sel]
@@ -604,9 +579,9 @@ def plot_field_quiver_3d(data: GridData,
                                norm=plt.Normalize(mag.min(), mag.max()))
     fig.colorbar(sm, ax=ax, shrink=0.6, pad=0.1, label=r"$|B|$")
 
-    name = "Exact magnetic field quiver" if exact else "Magnetic field quiver"
-    count = "" if exact else f"  ({len(sel)} arrows / {data.n} points)"
-    ax.set_title(title or f"{_bc_prefix(bc)}{name}{_grid_suffix(grid)}{count}")
+    ax.set_title(title or _default_title(
+        "Magnetic field quiver", exact=exact, bc=bc, grid=grid,
+        count=f"{len(sel)} arrows / {data.n} points", count_sep="  "))
     _style_sphere_axes(ax)
     return fig, ax
 

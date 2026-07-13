@@ -11,9 +11,9 @@ How it works
 Call ``apply_style()`` once at the top of any script that creates figures
 (all CLI entry-points already do this).  The function pushes STYLE into
 matplotlib's global rcParams, so every subsequent figure and axes object
-picks up these settings automatically.  It also checks that a LaTeX
-toolchain is present and, if not, transparently falls back to matplotlib's
-built-in mathtext (so plotting never crashes on a machine without LaTeX).
+picks up these settings automatically.  Text is rendered with matplotlib's
+built-in mathtext (Computer Modern look) — no external LaTeX toolchain is
+needed; see the ``text.usetex`` comment in STYLE.
 
 Sizing figures
 --------------
@@ -38,9 +38,8 @@ Quick-reference of commonly changed settings
 --------------------------------------------
 
 FONTS
-  "text.usetex"             True → render all text with LaTeX (serif, matches
-                              a LaTeX manuscript).  Auto-disabled if LaTeX is
-                              not installed.
+  "text.usetex"             True → render all text with an external LaTeX
+                              toolchain (see caveats in the STYLE comment).
   "font.family"             "serif" | "sans-serif" | "monospace"
   "font.size"               base size in points; tick labels inherit from this
   "axes.titlesize"          axes title size
@@ -63,6 +62,7 @@ import os
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+import numpy as np
 
 # ---------------------------------------------------------------------------
 # Figure-width presets (inches)
@@ -88,9 +88,6 @@ def figsize(width: float = WIDTH_1COL, aspect: float = 0.72) -> tuple[float, flo
 
 STYLE: dict = {
     # --- Text rendering ---
-    # Render every label/title with LaTeX so figure text matches the body
-    # text and equations of a LaTeX manuscript.  apply_style() falls back to
-    # mathtext automatically if no LaTeX toolchain is found.
     # Real LaTeX (usetex=True) invokes an external latex+dvipng toolchain per
     # unique string and caches the rendered bitmaps on disk; a corrupted cache
     # entry silently drops glyphs (e.g. minus signs) without erroring. Using
@@ -210,8 +207,24 @@ def save_figure(fig, path: str, raster: bool = False):
         ext = ".png" if raster else ".pdf"
         path = root + ext
 
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     kw = dict(SAVEFIG_KW)
     if ext.lower() not in _RASTER_EXTS:
         kw.pop("dpi", None)   # DPI is meaningless for vector output
     fig.savefig(path, **kw)
     return path
+
+
+def add_reference_slope(ax, x, anchor_y, exponent: float,
+                        label: str | None = None, **kw):
+    """Draw a power-law reference line ``anchor_y * (x / x[0])**exponent``.
+
+    Anchored to the first element of *x* so the line passes through
+    ``(x[0], anchor_y)``.  Used for O(N^p) guide lines on log-log plots.
+    Extra keyword arguments override the default dashed-gray styling.
+    """
+    x = np.asarray(x, dtype=float)
+    style = {"linestyle": "--", "color": "gray", "linewidth": 0.8,
+             "label": label}
+    style.update(kw)
+    ax.plot(x, anchor_y * (x / x[0]) ** exponent, **style)

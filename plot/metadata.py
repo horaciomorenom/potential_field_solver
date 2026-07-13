@@ -1,26 +1,71 @@
 """
-Shared helpers for reading run metadata and building human-readable labels.
+Shared metadata for the plotting package: per-field display information
+(math symbols, signedness) and human-readable labels for run parameters.
 
-Every CLI plotting script that needs ``run_info.txt`` or display labels
-should import from here instead of defining its own copies.
+Every module or CLI script that needs field symbols, ``run_info.txt``
+contents, or display labels should import from here instead of defining
+its own copies.
 """
 import os
 
 # ---------------------------------------------------------------------------
-# Label dictionaries
+# Field metadata, keyed by CSV column name.
+#   symbol : math symbol used for colorbar labels ('$...$')
+#   sym    : bare LaTeX symbol (no '$'), for embedding in larger expressions
+#   title  : longer descriptive label for plot titles (defaults to symbol)
+#   signed : field can be positive or negative -> diverging colormap centred
+#            on zero ('area' is non-negative)
 # ---------------------------------------------------------------------------
 
-GRID_LABELS = {
-    "icosahedral":       "Icosahedral grid",
-    "uniform":           "Equiangular Lat-Lon grid",
-    "uniform_cos_theta": "Equal Area Lat-Lon grid",
+FIELDS = {
+    "potential":  {"symbol": r"$\Psi$",     "sym": r"\Psi",
+                   "title": r"magnetic potential $\Psi$", "signed": True},
+    "grad_r":     {"symbol": r"$B_r$",      "sym": r"B_r",      "signed": True},
+    "grad_theta": {"symbol": r"$B_\theta$", "sym": r"B_\theta", "signed": True},
+    "grad_phi":   {"symbol": r"$B_\phi$",   "sym": r"B_\phi",   "signed": True},
+    "area":       {"symbol": "area",        "sym": "area",      "signed": False},
 }
+
+# The tangential magnetic-field components (B = -grad(psi); grad_theta /
+# grad_phi are the tangential components), with their panel labels.
+TANGENTIAL_FIELDS = (
+    ("grad_theta", r"$B_\theta$"),
+    ("grad_phi",   r"$B_\phi$"),
+)
+
+
+def field_symbol(field: str) -> str:
+    """Math symbol for colorbar labels, falling back to the raw name."""
+    return FIELDS.get(field, {}).get("symbol", field)
+
+
+def field_sym(field: str) -> str:
+    """Bare LaTeX symbol (no '$'), falling back to the raw name."""
+    return FIELDS.get(field, {}).get("sym", field)
+
+
+def field_title(field: str) -> str:
+    """Descriptive title label, falling back to the math symbol."""
+    meta = FIELDS.get(field, {})
+    return meta.get("title", meta.get("symbol", field))
+
+
+def is_signed(field: str) -> bool:
+    """Whether the field is signed (should use a zero-centred colour scale)."""
+    return FIELDS.get(field, {}).get("signed", False)
+
+
+# ---------------------------------------------------------------------------
+# Label dictionaries
+# ---------------------------------------------------------------------------
 
 GRID_LABELS_SHORT = {
     "icosahedral":       r"Icosahedral",
     "uniform":           r"Equiangular Lat-Lon",
     "uniform_cos_theta": r"Equal Area Lat-Lon",
 }
+
+GRID_LABELS = {k: v + " grid" for k, v in GRID_LABELS_SHORT.items()}
 
 BC_LABELS = {
     "dipole":         "dipole",

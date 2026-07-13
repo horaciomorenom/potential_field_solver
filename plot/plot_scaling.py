@@ -27,9 +27,10 @@ import sys
 import matplotlib.pyplot as plt
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(__file__))
-from metadata import read_run_info, build_title
-from style import apply_style, save_figure, WIDTH_2COL
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from plot.metadata import read_run_info, build_title
+from plot.style import apply_style, figsize, WIDTH_2COL
+from plot.cli import add_save_arg, finish
 
 
 # ---------------------------------------------------------------------------
@@ -100,7 +101,7 @@ def plot_scaling(data_dir: str, metric: str = "total", title: str = None):
               file=sys.stderr)
     baseline = min(threads)
 
-    fig, axes = plt.subplots(1, 2, figsize=(WIDTH_2COL, WIDTH_2COL * 0.42))
+    fig, axes = plt.subplots(1, 2, figsize=figsize(WIDTH_2COL, 0.42))
     colors = plt.cm.viridis(np.linspace(0, 0.9, max(len(levels), 1)))
 
     ideal = np.array(threads, dtype=float)
@@ -163,14 +164,13 @@ def parse_args():
     p.add_argument("--metric", default="total", metavar="NAME",
                    help="Metric to plot: 'total' (default) or a module name "
                         "(e.g. potential)")
-    p.add_argument("--save", default=None, metavar="FILE",
-                   help="Save figure to FILE instead of showing it")
+    add_save_arg(p)
     return p.parse_args()
 
 
 def main():
-    apply_style()
     args = parse_args()
+    apply_style()
 
     info = read_run_info(args.data_dir)
     title = build_title(info, "Thread scaling", show_repeats=True,
@@ -178,12 +178,7 @@ def main():
 
     fig, _ = plot_scaling(args.data_dir, metric=args.metric, title=title)
 
-    if args.save:
-        os.makedirs(os.path.dirname(args.save) or ".", exist_ok=True)
-        out = save_figure(fig, args.save)
-        print(f"Saved to {out}")
-    else:
-        plt.show()
+    finish(fig, args.save)
 
 
 if __name__ == "__main__":

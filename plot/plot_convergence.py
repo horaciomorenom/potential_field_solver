@@ -13,15 +13,15 @@ Usage
   python plot/plot_convergence.py data/ --save convergence.png
 """
 import argparse
-import sys
 import os
-import matplotlib.pyplot as plt
+import sys
 
-sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from compare import convergence_data, plot_convergence
-from metadata import read_run_info, build_title
-from style import apply_style, save_figure
+from plot.compare import plot_convergence
+from plot.metadata import read_run_info, build_title
+from plot.style import apply_style
+from plot.cli import add_save_arg, finish
 
 
 # ---------------------------------------------------------------------------
@@ -36,14 +36,13 @@ def parse_args():
                             "tangential"],
                    help="Field to measure; 'tangential' = combined "
                         "tangential-field magnitude (default: potential)")
-    p.add_argument("--save", default=None, metavar="FILE",
-                   help="Save figure to FILE instead of showing it")
+    add_save_arg(p)
     return p.parse_args()
 
 
 def main():
-    apply_style()
     args = parse_args()
+    apply_style()
 
     info  = read_run_info(args.data_dir)
     title = build_title(info, "Convergence")
@@ -56,11 +55,7 @@ def main():
     for r in results:
         print(f"{r['tag']:<12} {r['n']:>10} {r['l_inf']:>12.4e} {r['l2']:>12.4e}")
 
-    if args.save:
-        out = save_figure(fig, args.save)
-        print(f"\nSaved to {out}")
-    else:
-        plt.show()
+    finish(fig, args.save)
 
 
 if __name__ == "__main__":

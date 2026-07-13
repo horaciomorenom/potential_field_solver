@@ -5,41 +5,13 @@ import re
 import warnings
 import numpy as np
 import matplotlib.pyplot as plt
-import matplotlib.tri as mtri
 
-try:
-    from .loader import GridData, load_grid
-    from .style import WIDTH_1COL
-except ImportError:
-    from loader import GridData, load_grid
-    from style import WIDTH_1COL
-
-try:
-    from .sphere_plot import (plot_sphere_wireframe, _style_sphere_axes,
-                               _make_ax, _make_ax_2d,
-                               _build_ll_triangulation,
-                               _interp_to_regular_grid,
-                               _grid_suffix, _bc_prefix)
-except ImportError:
-    from sphere_plot import (plot_sphere_wireframe, _style_sphere_axes,
-                              _make_ax, _make_ax_2d,
-                              _build_ll_triangulation,
-                              _interp_to_regular_grid,
-                              _grid_suffix, _bc_prefix)
-
-
-# ---------------------------------------------------------------------------
-# Field metadata: math symbol used for colorbar/title labels, per CSV column.
-# ---------------------------------------------------------------------------
-FIELD_META = {
-    "potential":  {"name": r"$\Psi$",            "sym": r"\Psi"},
-    "grad_r":     {"name": r"$B_r$",  "sym": r"B_r"},
-    "grad_theta": {"name": r"$B_\theta$",        "sym": r"B_\theta"},
-    "grad_phi":   {"name": r"$B_\phi$",          "sym": r"B_\phi"},
-}
-
-# Field columns that make up the tangential field.
-TANGENTIAL_FIELDS = ("grad_theta", "grad_phi")
+from .loader import GridData, load_grid
+from .metadata import field_symbol, field_sym
+from .style import WIDTH_1COL, figsize, add_reference_slope
+from .sphere_plot import (plot_sphere_wireframe, _style_sphere_axes,
+                          _make_ax, _make_ax_2d, _draw_scalar_map,
+                          _default_title, _projected, _require_sphere)
 
 
 # ---------------------------------------------------------------------------
@@ -150,10 +122,40 @@ def _signed_log(dev: np.ndarray, decades: float | None = None):
     return values, np.max(np.abs(values)), linthresh, decades
 
 
-def _log_cbar_label(sym: str) -> str:
-    """Colorbar label for a signed-log deviation plot."""
-    return (rf"$\mathrm{{sgn}}(\Delta)\,\log_{{10}}\,"
-            rf"|{{{sym}}}_\mathrm{{computed}} - {{{sym}}}_\mathrm{{exact}}|$")
+def _deviation_scale(dev: np.ndarray, log: bool, sym: str):
+    """
+    Colour values, symmetric limit and colorbar label for a deviation plot.
+
+    When *log* is True the values are signed-log transformed (magnitude
+    log-scaled, sign preserved); otherwise they are used as-is with a
+    symmetric limit (1.0 for identical fields, to avoid vmin == vmax).
+
+    Returns
+    -------
+    cvals      : array to colour by
+    vmax       : symmetric colour limit (vmin = -vmax)
+    cbar_label : colorbar label string
+    """
+    if log:
+        cvals, vmax, _, _ = _signed_log(dev)
+        label = (rf"$\mathrm{{sgn}}(\Delta)\,\log_{{10}}\,"
+                 rf"|{{{sym}}}_\mathrm{{computed}} - {{{sym}}}_\mathrm{{exact}}|$")
+    else:
+        cvals = dev
+        vmax = np.max(np.abs(dev)) or 1.0
+        label = (rf"${{{sym}}}_\mathrm{{computed}} - "
+                 rf"{{{sym}}}_\mathrm{{exact}}$")
+    return cvals, vmax, label
+
+
+def _deviation_title(field: str, stats: dict, n: int, log: bool,
+                     grid: str | None, bc: str | None) -> str:
+    """Standard deviation-plot title with the L∞ / L2 stats line."""
+    scale_label = " (signed log)" if log else ""
+    return (_default_title(f"{field_symbol(field)} deviation{scale_label}",
+                           bc=bc, grid=grid, count=f"{n} pts", count_sep="  ")
+            + f"\n$L_\\infty$={stats['l_inf']:.2e}   "
+              f"$L_2$={stats['l2']:.2e}")
 
 
 def _warn_if_oversaturated(dev: np.ndarray, log: bool, *,
@@ -203,7 +205,6 @@ def plot_deviation_3d(exact: GridData, computed: GridData,
     -------
     fig, ax, deviation array
     """
-    meta = FIELD_META.get(field, {"name": field, "sym": field})
     dev = compute_deviation(exact, computed, field)
     fig, ax = _make_ax(ax)
 
@@ -211,29 +212,15 @@ def plot_deviation_3d(exact: GridData, computed: GridData,
         plot_sphere_wireframe(ax)
 
     _warn_if_oversaturated(dev, log)
-    if log:
-        cvals, vmax, _, _ = _signed_log(dev)
-        cbar_label = _log_cbar_label(meta['sym'])
-    else:
-        cvals = dev
-        vmax = np.max(np.abs(dev)) or 1.0   # identical fields: avoid vmin==vmax
-        cbar_label = (rf"${{{meta['sym']}}}_\mathrm{{computed}} - "
-                      rf"{{{meta['sym']}}}_\mathrm{{exact}}$")
+    cvals, vmax, cbar_label = _deviation_scale(dev, log, field_sym(field))
     sc = ax.scatter(exact.x, exact.y, exact.z,
                     s=point_size, c=cvals,
                     cmap=cmap, vmin=-vmax, vmax=vmax, depthshade=True)
     fig.colorbar(sc, ax=ax, shrink=0.6, pad=0.1, label=cbar_label)
 
     stats = deviation_stats(dev, exact.area)
-    scale_label = " (signed log)" if log else ""
-    ax.set_title(
-        title or (
-            f"{_bc_prefix(bc)}{meta['name']} deviation{scale_label}"
-            f"{_grid_suffix(grid)}  ({exact.n} pts)\n"
-            f"$L_\\infty$={stats['l_inf']:.2e}   "
-            f"$L_2$={stats['l2']:.2e}"
-        ),
-    )
+    ax.set_title(title or _deviation_title(field, stats, exact.n, log,
+                                           grid, bc))
     _style_sphere_axes(ax)
     return fig, ax, dev
 
@@ -262,54 +249,21 @@ def plot_deviation_2d(exact: GridData, computed: GridData,
     -------
     fig, ax, deviation array
     """
-    if not np.any(exact.z != 0):
-        raise ValueError("--view 2d requires a spherical grid (z != 0).")
+    _require_sphere(exact, "--view 2d")
 
-    meta = FIELD_META.get(field, {"name": field, "sym": field})
     dev = compute_deviation(exact, computed, field)
-    projected = projection in ("mollweide", "hammer")
+    projected = _projected(projection)
     fig, ax = _make_ax_2d(ax, projection=projection if projected else None)
 
-    lon = np.degrees(np.arctan2(exact.y, exact.x))
-    lat = np.degrees(np.arcsin(np.clip(exact.z, -1.0, 1.0)))
-    tri, dev_aug = _build_ll_triangulation(lon, lat, dev)
-
     _warn_if_oversaturated(dev, log)
-    if log:
-        dev_aug, vmax, _, _ = _signed_log(dev_aug)
-        cbar_label = _log_cbar_label(meta['sym'])
-    else:
-        vmax = np.max(np.abs(dev)) or 1.0   # identical fields: avoid vmin==vmax
-        cbar_label = (rf"${{{meta['sym']}}}_\mathrm{{computed}} - "
-                      rf"{{{meta['sym']}}}_\mathrm{{exact}}$")
-    if projected:
-        lon_g, lat_g, z_g = _interp_to_regular_grid(tri, dev_aug)
-        tc = ax.pcolormesh(lon_g, lat_g, z_g, cmap=cmap, shading="gouraud",
-                           vmin=-vmax, vmax=vmax)
-        ax.grid(True)
-    else:
-        tc = ax.tricontourf(tri, dev_aug, levels=levels,
-                            cmap=cmap, vmin=-vmax, vmax=vmax)
-        ax.set_xlim(-180, 180)
-        ax.set_ylim(-90, 90)
-        ax.set_xticks(range(-180, 181, 60))
-        ax.set_yticks(range(-90, 91, 30))
-        ax.set_xlabel("longitude (°)")
-        ax.set_ylabel("latitude (°)")
-        ax.grid(linewidth=0.4, color="gray", alpha=0.5)
-
-    fig.colorbar(tc, ax=ax, shrink=0.8, pad=0.02, label=cbar_label)
+    cvals, vmax, cbar_label = _deviation_scale(dev, log, field_sym(field))
+    _draw_scalar_map(fig, ax, exact.lon, exact.lat, cvals,
+                     projected=projected, cmap=cmap, levels=levels,
+                     vmin=-vmax, vmax=vmax, cbar_label=cbar_label)
 
     stats = deviation_stats(dev, exact.area)
-    scale_label = " (signed log)" if log else ""
-    ax.set_title(
-        title or (
-            f"{_bc_prefix(bc)}{meta['name']} deviation{scale_label}"
-            f"{_grid_suffix(grid)}  ({exact.n} pts)\n"
-            f"$L_\\infty$={stats['l_inf']:.2e}   "
-            f"$L_2$={stats['l2']:.2e}"
-        ),
-    )
+    ax.set_title(title or _deviation_title(field, stats, exact.n, log,
+                                           grid, bc))
     return fig, ax, dev
 
 
@@ -379,8 +333,8 @@ def plot_convergence(data_dir: str,
     *field* selects the measured CSV column (e.g. "potential",
     "grad_theta", "grad_phi", or "tangential" for the combined magnitude).
 
-    Uses a log-log scale.  Reference slopes O(N^{-1/2}) and O(N^{-1})
-    are drawn as dashed grey lines to guide the eye.
+    Uses a log-log scale.  A reference slope O(N^{-1/2}) is drawn as a
+    dashed grey line to guide the eye.
 
     Returns
     -------
@@ -393,25 +347,20 @@ def plot_convergence(data_dir: str,
     l2s   = np.array([r["l2"]   for r in results])
 
     if ax is None:
-        fig, ax = plt.subplots(figsize=(WIDTH_1COL, WIDTH_1COL * 0.82))
+        fig, ax = plt.subplots(figsize=figsize(WIDTH_1COL, 0.82))
     else:
         fig = ax.get_figure()
 
     ax.loglog(ns, linfs, "o-", color="tab:blue",   label=r"$L_\infty$")
     ax.loglog(ns, l2s,   "s-", color="tab:orange", label=r"$L_2$")
 
-    # Reference slopes anchored at the first data point
-    n0 = ns[0]
-    for exp, label in [(-0.5, r"$O(N^{-1/2})$")]: #, (-1.0, r"$O(N^{-1})$")
-        ref = linfs[0] * (ns / n0) ** exp
-        ax.loglog(ns, ref, "--", color="gray", linewidth=0.8, label=label)
+    add_reference_slope(ax, ns, linfs[0], -0.5, label=r"$O(N^{-1/2})$")
 
-    field_name = (FIELD_META.get(field, {}).get("name")
-                  if field != "tangential" else "tangential field")
+    field_name = ("tangential field" if field == "tangential"
+                  else field_symbol(field))
     ax.set_xlabel("grid points $N$")
     ax.set_ylabel("error")
-    ax.set_title(title or
-                 f"Convergence of {field_name or field} reconstruction")
+    ax.set_title(title or f"Convergence of {field_name} reconstruction")
     ax.legend()
     ax.grid(True, which="both", linewidth=0.4, alpha=0.5)
 

@@ -17,10 +17,25 @@ class GridData:
         self.grad_phi   = np.atleast_1d(raw["grad_phi"])
         self.grad_theta = np.atleast_1d(raw["grad_theta"])
         self.n         = len(self.x)
+        self._lon = self._lat = None   # lazy lon/lat caches
 
     def field(self, name: str) -> np.ndarray:
         """Return any field array by column name."""
         return getattr(self, name)
+
+    @property
+    def lon(self) -> np.ndarray:
+        """Longitude in degrees, range [-180, 180]."""
+        if self._lon is None:
+            self._lon = np.degrees(np.arctan2(self.y, self.x))
+        return self._lon
+
+    @property
+    def lat(self) -> np.ndarray:
+        """Latitude in degrees, range [-90, 90] (assumes a unit sphere)."""
+        if self._lat is None:
+            self._lat = np.degrees(np.arcsin(np.clip(self.z, -1.0, 1.0)))
+        return self._lat
 
 
 def load_grid(path: str) -> GridData:

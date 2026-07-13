@@ -17,16 +17,18 @@ Usage
   python plot/plot_superimpose.py data/convergence/dipole --save plots/super.png
 """
 import argparse
+import glob
 import os
 import sys
 
 import numpy as np
 import matplotlib.pyplot as plt
 
-sys.path.insert(0, os.path.dirname(__file__))
-from compare import convergence_data
-from metadata import read_run_info, GRID_LABELS_SHORT, BC_LABELS
-from style import apply_style, save_figure, WIDTH_2COL
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from plot.compare import convergence_data
+from plot.metadata import read_run_info, GRID_LABELS_SHORT, BC_LABELS
+from plot.style import apply_style, add_reference_slope, figsize, WIDTH_2COL
+from plot.cli import add_save_arg, finish
 
 
 def _series_label(info: dict, fallback: str) -> str:
@@ -80,7 +82,6 @@ def _collect_series(base_dir: str) -> list[dict]:
 
 
 def _has_csvs(directory: str) -> bool:
-    import glob
     return bool(glob.glob(os.path.join(directory, "reconstruction_*.csv")))
 
 
@@ -95,7 +96,7 @@ def plot_superimposed(base_dir: str, save_path: str | None = None):
         print(f"No results found under '{base_dir}'", file=sys.stderr)
         sys.exit(1)
 
-    fig, (ax_inf, ax_l2) = plt.subplots(1, 2, figsize=(WIDTH_2COL, WIDTH_2COL * 0.42),
+    fig, (ax_inf, ax_l2) = plt.subplots(1, 2, figsize=figsize(WIDTH_2COL, 0.42),
                                         sharey=False)
 
     ref_ns = ref_val = None  # anchor for the reference line
@@ -119,13 +120,12 @@ def plot_superimposed(base_dir: str, save_path: str | None = None):
 
     # Reference O(N^{-1/2}) line
     if ref_ns is not None:
-        linf0, l2_0, n0 = ref_val
-        ref_linf = linf0 * (ref_ns / n0) ** (-0.5)
-        ref_l2   = l2_0  * (ref_ns / n0) ** (-0.5)
-        kw = dict(linestyle="--", color="gray", linewidth=1.0,
-                  label=r"$O\!\left(N^{\boldsymbol{-}1/2}\right)$")
-        ax_inf.loglog(ref_ns, ref_linf, **kw)
-        ax_l2.loglog( ref_ns, ref_l2,  **kw)
+        linf0, l2_0, _ = ref_val
+        label = r"$O\!\left(N^{\boldsymbol{-}1/2}\right)$"
+        add_reference_slope(ax_inf, ref_ns, linf0, -0.5, label=label,
+                            linewidth=1.0)
+        add_reference_slope(ax_l2, ref_ns, l2_0, -0.5, label=label,
+                            linewidth=1.0)
 
     # Labels
     for ax, norm in [(ax_inf, r"$L_\infty$ error"), (ax_l2, r"$L_2$ error")]:
@@ -146,11 +146,7 @@ def plot_superimposed(base_dir: str, save_path: str | None = None):
     fig.suptitle(_figure_title(base_dir, infos))
     fig.tight_layout(rect=(0, 0.06, 1, 1))
 
-    if save_path:
-        out = save_figure(fig, save_path)
-        print(f"Saved to {out}")
-    else:
-        plt.show()
+    finish(fig, save_path)
 
 
 # ---------------------------------------------------------------------------
@@ -158,17 +154,16 @@ def plot_superimposed(base_dir: str, save_path: str | None = None):
 # ---------------------------------------------------------------------------
 
 def main():
-    apply_style()
     p = argparse.ArgumentParser(
         description="Superimpose convergence curves for multiple grid types."
     )
     p.add_argument("base_dir",
                    help="Directory containing sub-dirs with results/ folders "
                         "(e.g. data/convergence/dipole)")
-    p.add_argument("--save", default=None, metavar="FILE",
-                   help="Save figure to FILE instead of showing it")
+    add_save_arg(p)
     args = p.parse_args()
 
+    apply_style()
     plot_superimposed(args.base_dir, save_path=args.save)
 
 
