@@ -229,9 +229,11 @@ Any other value throws (only the four above are supported).
 
 ### Tangential field (`tangential_field` module)
 
-Computes the tangential components of the field from `state.potential` by
-finite differences on the lat-lon grid, filling `grad_phi` (longitude
-direction) and `grad_theta` (co-latitude direction). The φ derivative uses a
+Computes the tangential components of the magnetic field B = −∇ψ from
+`state.potential` by finite differences on the lat-lon grid, filling
+`grad_phi` = B_φ = −(1/sin θ)∂ψ/∂φ (longitude direction) and
+`grad_theta` = B_θ = −∂ψ/∂θ (co-latitude direction), consistent with the
+radial convention `grad_r` = B_r = −∂ψ/∂r. The φ derivative uses a
 centred difference with periodic wrap-around; the θ derivative uses a centred
 difference in the interior and one-sided differences at the poles.
 
@@ -240,19 +242,20 @@ Lat-lon grids only: it throws if `icos_grid` is in the modules list, or if
 
 ### Exact tangential field (`exact_tangential_field` module)
 
-Evaluates the tangential derivatives of the scalar potential directly from
-their analytic formulas, filling `grad_theta` = ∂ψ/∂θ and `grad_phi` = ∂ψ/∂φ.
-This matches the (metric-free) convention of `tangential_field`, so the result
+Evaluates the tangential components of the magnetic field B = −∇ψ directly
+from their analytic formulas, filling `grad_theta` = B_θ = −∂ψ/∂θ and
+`grad_phi` = B_φ = −(1/sin θ)∂ψ/∂φ.
+This matches the convention of `tangential_field`, so the result
 is the ground-truth reference for comparing against the finite-difference
 tangential field. Being pointwise, it is grid-agnostic (lat-lon and icosahedral
 grids both work).
 
-| `boundary_conditions` | `grad_theta` = ∂ψ/∂θ | `grad_phi` = ∂ψ/∂φ |
+| `boundary_conditions` | `grad_theta` = −∂ψ/∂θ | `grad_phi` = −(1/sin θ)∂ψ/∂φ |
 |---|---|---|
-| `dipole` | −sin θ | 0 |
-| `tilted_dipole` | sin α cos θ cos φ − cos α sin θ | −sin α sin θ sin φ |
-| `shifted_dipole` | D⁻³ zθ − 3z D⁻⁵ (Δ·rθ) | D⁻³ zφ − 3z D⁻⁵ (Δ·rφ) |
-| `y43` | sin²θ (3cos²θ − sin²θ) cos 3φ | −3 cos θ sin²θ sin 3φ |
+| `dipole` | sin θ | 0 |
+| `tilted_dipole` | cos α sin θ − sin α cos θ cos φ | sin α sin φ |
+| `shifted_dipole` | 3z D⁻⁵ (Δ·rθ) − D⁻³ zθ | 3z D⁻⁵ (Δ·rφ) − D⁻³ zφ |
+| `y43` | sin²θ (sin²θ − 3cos²θ) cos 3φ | 3 cos θ sin²θ sin 3φ |
 
 (α = 45°; for `shifted_dipole`, Δ = r − r₀, and rθ, rφ are the θ/φ derivatives
 of the Cartesian position. The `grad_phi` column includes the 1/sin θ metric

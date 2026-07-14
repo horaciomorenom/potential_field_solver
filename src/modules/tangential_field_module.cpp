@@ -5,6 +5,10 @@
 // Lat-lon (structured) tangential field: centered finite differences of the
 // scalar potential in theta and phi, with the 1/sin(theta) metric factor on the
 // azimuthal component and one-sided differences at the polar rows.
+//
+// Sign convention (B = -grad(psi), matching grad_r = B_r = -d(psi)/dr):
+//   grad_theta = B_theta = -d(psi)/d(theta)
+//   grad_phi   = B_phi   = -(1/sin(theta)) d(psi)/d(phi)
 static void compute_tangential_latlon(const RunConfig &cfg, SimState &state) {
   (void)cfg;
 
@@ -59,9 +63,9 @@ static void compute_tangential_latlon(const RunConfig &cfg, SimState &state) {
                          (2.0 * dtheta);
       }
 
-      // Store computed values
-      state.grad_phi[idx] = grad_phi_val;
-      state.grad_theta[idx] = grad_theta_val;
+      // Store the field components: B = -grad(psi)
+      state.grad_phi[idx] = -grad_phi_val;
+      state.grad_theta[idx] = -grad_theta_val;
     }
   }
 }
@@ -69,9 +73,9 @@ static void compute_tangential_latlon(const RunConfig &cfg, SimState &state) {
 // Icosahedral (unstructured) tangential field: per-point least-squares fit of
 // the surface gradient from the potential differences to each adjacent point in
 // state.neighbors. The gradient is fit in the local orthonormal tangent basis
-// (e_theta, e_phi), so the recovered components are directly grad_theta and
-// grad_phi (the latter already carries the 1/sin(theta) metric), matching the
-// lat-lon convention.
+// (e_theta, e_phi); negating the fitted surface gradient gives the field
+// components B_theta and B_phi (the latter already carries the 1/sin(theta)
+// metric), matching the lat-lon convention B = -grad(psi).
 static void compute_tangential_icosahedral(const RunConfig &cfg,
                                            SimState &state) {
   (void)cfg;
@@ -143,8 +147,9 @@ static void compute_tangential_icosahedral(const RunConfig &cfg,
       continue;
     }
 
-    state.grad_theta[i] = (Scc * Sab - Sac * Scb) / det;
-    state.grad_phi[i] = (Saa * Scb - Sac * Sab) / det;
+    // Negate the fitted surface gradient: B = -grad(psi)
+    state.grad_theta[i] = -(Scc * Sab - Sac * Scb) / det;
+    state.grad_phi[i] = -(Saa * Scb - Sac * Sab) / det;
   }
 }
 
