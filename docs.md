@@ -223,8 +223,9 @@ Evaluates a scalar potential directly from an analytic formula. Writes into
 | `dipole` | cos θ = z |
 | `tilted_dipole` | x sin α + z cos α, α = 45° |
 | `shifted_dipole` | z / D³, D = \|r − r₀\|, r₀ = (½, 0, 0) |
+| `y43` | z·x(x²−3y²) = cos θ sin³θ cos 3φ |
 
-Any other value throws (only the three above are supported).
+Any other value throws (only the four above are supported).
 
 ### Tangential field (`tangential_field` module)
 
@@ -251,10 +252,11 @@ grids both work).
 | `dipole` | −sin θ | 0 |
 | `tilted_dipole` | sin α cos θ cos φ − cos α sin θ | −sin α sin θ sin φ |
 | `shifted_dipole` | D⁻³ zθ − 3z D⁻⁵ (Δ·rθ) | D⁻³ zφ − 3z D⁻⁵ (Δ·rφ) |
+| `y43` | sin²θ (3cos²θ − sin²θ) cos 3φ | −3 cos θ sin²θ sin 3φ |
 
 (α = 45°; for `shifted_dipole`, Δ = r − r₀, and rθ, rφ are the θ/φ derivatives
-of the Cartesian position.) Any other value throws (only the three above are
-supported).
+of the Cartesian position. The `grad_phi` column includes the 1/sin θ metric
+factor.) Any other value throws (only the four above are supported).
 
 ### Example namelists
 

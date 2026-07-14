@@ -71,6 +71,7 @@ BC_LABELS = {
     "dipole":         "dipole",
     "shifted_dipole": "shifted dipole",
     "tilted_dipole":  "tilted dipole",
+    "y43":            r"$Y_4^3$",
 }
 
 INTEGRATION_LABELS = {

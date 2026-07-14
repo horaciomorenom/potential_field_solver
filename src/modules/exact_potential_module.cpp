@@ -44,6 +44,23 @@ static void exact_shifted_dipole(SimState &state) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Real spherical harmonic Y_4^3 (unnormalised), interior source at r = 1:
+//
+//   psi = Y_4^3 = cos(theta) sin^3(theta) cos(3*phi) = z*x*(x^2 - 3*y^2)
+//
+// so that grad_r = -d(psi)/dr = (l+1)*psi = 5*z*x*(x^2 - 3*y^2), matching
+// bc_y43 in BoundaryCondsModule.
+// ---------------------------------------------------------------------------
+static void exact_y43(SimState &state) {
+  for (int i = 0; i < state.point_count; ++i) {
+    const double x = state.x[i];
+    const double y = state.y[i];
+    const double z = state.z[i];
+    state.potential[i] = z * x * (x * x - 3.0 * y * y);
+  }
+}
+
 void ExactPotentialModule::execute(const RunConfig &cfg, SimState &state) {
   const std::string &bc = cfg.boundary_conds;
 
@@ -53,8 +70,10 @@ void ExactPotentialModule::execute(const RunConfig &cfg, SimState &state) {
     exact_tilted_dipole(state);
   else if (bc == "shifted_dipole")
     exact_shifted_dipole(state);
+  else if (bc == "y43")
+    exact_y43(state);
   else
     throw std::runtime_error("exact_potential only supports dipole / "
-                             "tilted_dipole / shifted_dipole, got: \"" +
+                             "tilted_dipole / shifted_dipole / y43, got: \"" +
                              bc + "\"");
 }

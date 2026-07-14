@@ -109,6 +109,33 @@ static void exact_tangential_shifted_dipole(SimState &state) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Real spherical harmonic Y_4^3:
+//   psi = cos(theta) sin^3(theta) cos(3*phi)
+//   d(psi)/d(theta) = sin^2(theta) (3 cos^2(theta) - sin^2(theta)) cos(3*phi)
+//   (1/sin(theta)) d(psi)/d(phi) = -3 cos(theta) sin^2(theta) sin(3*phi)
+//
+// Both components carry a sin^2(theta) factor, so they vanish smoothly at the
+// poles and the 1/sin(theta) metric factor never blows up.
+// ---------------------------------------------------------------------------
+static void exact_tangential_y43(SimState &state) {
+  for (int i = 0; i < state.point_count; ++i) {
+    const double x = state.x[i];
+    const double y = state.y[i];
+    const double z = state.z[i];
+    const double sin2_theta = std::max(0.0, 1.0 - z * z);
+    const double sin_theta = std::sqrt(sin2_theta);
+    const double cos_phi = (sin_theta > 0.0) ? x / sin_theta : 1.0;
+    const double sin_phi = (sin_theta > 0.0) ? y / sin_theta : 0.0;
+    // triple-angle identities: cos(3p) = cos p (4 cos^2 p - 3),
+    //                          sin(3p) = sin p (3 - 4 sin^2 p)
+    const double cos_3phi = cos_phi * (4.0 * cos_phi * cos_phi - 3.0);
+    const double sin_3phi = sin_phi * (3.0 - 4.0 * sin_phi * sin_phi);
+    state.grad_theta[i] = sin2_theta * (3.0 * z * z - sin2_theta) * cos_3phi;
+    state.grad_phi[i] = -3.0 * z * sin2_theta * sin_3phi;
+  }
+}
+
 void ExactTangentialFieldModule::execute(const RunConfig &cfg,
                                          SimState &state) {
   if (state.point_count == 0)
@@ -122,8 +149,10 @@ void ExactTangentialFieldModule::execute(const RunConfig &cfg,
     exact_tangential_tilted_dipole(state);
   else if (bc == "shifted_dipole")
     exact_tangential_shifted_dipole(state);
+  else if (bc == "y43")
+    exact_tangential_y43(state);
   else
     throw std::runtime_error("exact_tangential_field only supports dipole / "
-                             "tilted_dipole / shifted_dipole, got: \"" +
+                             "tilted_dipole / shifted_dipole / y43, got: \"" +
                              bc + "\"");
 }
