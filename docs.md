@@ -43,6 +43,9 @@ Every run is controlled by a plain-text namelist. Lines starting with `#` are co
 | `point_count` | int | 256 | Target grid points (sizes the lat-lon grid) |
 | `grid_type` | string | `uniform` | Grid type — meaning depends on the grid module (see below) |
 | `icos_levels` | int | 3 | Icosahedral refinement levels (see below) |
+| `n_radial` | int | 1 | Number of spherical shells (see *Radial grid*). `1` = surface-only solve |
+| `r_max` | double | 1.0 | Radius of the outermost shell; the innermost is always r = 1 |
+| `radial_grid_type` | string | `uniform` | Radial spacing. Only `uniform` is implemented |
 | `boundary_conditions` | string | `dipole` | Boundary condition type (see below) |
 | `tolerance` | double | 1e-6 | Solver convergence tolerance |
 | `max_iterations` | int | 1000 | Maximum solver iterations |
@@ -123,16 +126,38 @@ struct SimState {
     // Quadrature weights (sphere areas, line spacings, …)
     std::vector<double> areas;
 
+    // Radial shells; radii[0] == 1 is the source surface
+    std::vector<double> radii{1.0};
+    int n_radial = 1;
+
     // Field arrays
-    std::vector<double> potential;   // scalar potential ψ
+    std::vector<double> potential;   // scalar potential ψ — 3-D, length n_radial*n_surface
     std::vector<double> grad_r;      // radial component of grad(ψ)      — normal derivative ∂ψ/∂n
     std::vector<double> grad_phi;    // azimuthal component of grad(ψ)   — longitude direction
     std::vector<double> grad_theta;  // polar component of grad(ψ)        — co-latitude direction
 
-    int    point_count    = 0;
+    int    point_count    = 0;       // surface points (== n_surface)
+    int    n_surface      = 0;
     double solve_residual = 0.0;
 };
 ```
+
+**Layout.** The sources of the boundary integral always lie on the unit sphere,
+so `x y z areas grad_r grad_theta grad_phi` stay one-dimensional with length
+`n_surface` and are never replicated per shell — target coordinates are formed
+on the fly as `r_k · (x, y, z)`. Only `potential` carries the radial dimension,
+laid out **shell-major** (radius slowest, surface index fastest) through the
+single helper in `src/include/grid3d.hpp`:
+
+```cpp
+idx3(k, i, n_surface) = k * n_surface + i
+```
+
+Shell `k` therefore occupies the contiguous range `[k·n_surface, (k+1)·n_surface)`,
+which is bit-for-bit the layout every surface-only module already expects. Keep
+this the only place the flattening is written down — the Kokkos port replaces
+the flat buffer with a rank-2 `View` whose layout is deliberately unspecified
+(see `kokkos.md`).
 
 ---
 
@@ -142,6 +167,7 @@ struct SimState {
 |---|---|---|
 | `latlon_grid` | `LatLonGridModule` | 2D latitude-longitude grid on the unit sphere, fills `x y z areas` |
 | `icos_grid` | `IcosGridModule` | Icosahedral grid on the unit sphere, fills `x y z areas` |
+| `radial_grid` | `RadialGridModule` | Builds the radial shells and sizes the 3-D `potential`; run **after** a surface grid module |
 | `boundary_conds` | `BoundaryCondsModule` | Sets `grad_r` from an analytic boundary condition (see below) |
 | `magnetogram` | `MagnetogramModule` | Reads a gzipped FITS magnetogram, builds a matching equal-area grid **and** sets `grad_r` in one step |
 | `magnetogram_interp` | `MagnetogramInterpModule` | Remaps a FITS magnetogram onto the existing grid (`bilinear` or `conservative`) |
@@ -164,22 +190,79 @@ Set by `BoundaryCondsModule`. All conditions set `grad_r` = the radial component
 
 Any other value throws `Unknown boundary_conditions`.
 
+### Radial grid (`radial_grid` module)
+
+Extends the solve from the unit sphere to a stack of spherical shells. Nodes are
+placed **on** the surface:
+
+```
+r_k = 1 + k·dr,   dr = (r_max − 1)/(n_radial − 1),   k = 0 … n_radial−1
+```
+
+so shell 0 sits exactly at r = 1 and reproduces the surface-only solve
+byte-for-byte, self-interaction term included. With `n_radial 1` (the default)
+nothing changes anywhere in the pipeline.
+
+The module must run **after** a surface grid module — it needs `point_count` —
+and before `potential`:
+
+```
+modules latlon_grid radial_grid boundary_conds potential output
+```
+
+Only the evaluation points move outward; the sources, the boundary data
+`grad_r`, and the areas all stay on r = 1.
+
+> **Near-field caveat — this one bites.** For 0 < r − 1 ≪ h, where h ≈ √(4π/N)
+> is the mean surface point spacing, the quadrature is in the near-singular
+> regime: the 2/R term is dominated by the single nearest source and the error
+> grows like h²/(r − 1). Measured on the Y₄³ case at N = 2048 (h = 0.078):
+>
+> | (r−1)/h | 0.001 | 0.01 | 0.26 | 1.0 | 2.0 |
+> |---|---|---|---|---|---|
+> | L2 error | 1.0·10⁰¹ | 1.3·10⁰⁰ | 2.1·10⁻² | 2.8·10⁻⁴ | 2.5·10⁻⁶ |
+>
+> For reference the error *on* the surface (r = 1, where the self-term is
+> analytic) is 3.9·10⁻². So a shell placed just above the surface can be
+> hundreds of times worse than the surface itself, while one at r − 1 ≳ h is
+> orders of magnitude better. Keep dr ≳ h; the module prints a warning
+> otherwise. Resolving the near field properly needs a near-singular quadrature
+> rule, which is not implemented.
+
 ### Boundary integral (`potential` module)
 
-Approximates the surface integral at each grid vertex i (direct O(N²) quadrature, skipping the self term i = j):
+Approximates the surface integral at every target point of the 3-D grid (direct
+O(n_radial·N²) quadrature):
 
 ```
-Ψ(xᵢ) = 1/(4π) Σⱼ≠ᵢ  grad_r[j] · G(xⱼ, xᵢ) · areas[j]
+Ψ(r_k·xᵢ) = 1/(4π) Σⱼ  grad_r[j] · G(xⱼ, r_k·xᵢ) · areas[j]
 ```
 
-The Green's function `G` in `potential_module.cpp` is the spherical kernel
+On shell 0 the singular j = i term is replaced by the analytic self-interaction
+`self_potential()`; on shells above the surface the kernel is bounded
+(R ≥ r_t − 1 > 0) and no self term is needed.
+
+The Green's function `G` in `potential_module.cpp` is the exterior Neumann
+kernel for a source on the unit sphere,
 
 ```
-G(x_s, x_t) = 2/r − [ log(1 + r − r_t cos γ) − log((1 − cos γ) r_s) ]
+G = Σ_l (2l+1)/(l+1) · P_l(cos γ) / r_t^(l+1)
+  = 2/R − log(1 + R − r_t cos γ) + log(r_t (1 − cos γ))
+  = 2/R + log( (R + r_t − 1) / (R + r_t + 1) )                ← the form used
 ```
 
-where r = |x_s − x_t|, r_s = |x_s|, r_t = |x_t|, and cos γ is the angle between
-the two position vectors.
+with R = |x_s − x_t| and r_t = |x_t|. The three lines are algebraically
+identical (verified against a direct Legendre summation), but only the last is
+usable off the surface: at cos γ = 1 — a target directly above a source point,
+which occurs for every target on every shell — both logarithms of the middle
+form diverge and their finite difference evaluates to `inf − inf = NaN`.
+Substituting s = 1 − cos γ and rationalising removes the cancellation, and
+along the way eliminates the dot product entirely. The only remaining
+singularity is the genuine one at R = 0, r_t = 1.
+
+> Historical note: the middle line previously read `log((1 − cos γ)·r_s)`. The
+> two agree on the surface (r_s = r_t = 1), so the surface-only solver was
+> correct, but off-surface the r_s form is short by log(r_t).
 
 ### Magnetogram (`magnetogram` module)
 
@@ -223,9 +306,16 @@ Evaluates a scalar potential directly from an analytic formula. Writes into
 | `dipole` | cos θ = z |
 | `tilted_dipole` | x sin α + z cos α, α = 45° |
 | `shifted_dipole` | z / D³, D = \|r − r₀\|, r₀ = (½, 0, 0) |
-| `y43` | z·x(x²−3y²) = cos θ sin³θ cos 3φ |
+| `y43` | z·x(x²−3y²) / r⁵ = cos θ sin³θ cos 3φ / r⁵ |
 
 Any other value throws (only the four above are supported).
+
+On a 3-D grid each solution carries its analytic radial dependence: a degree-l
+harmonic decays as ψ_l = Y_l / r^(l+1), so `dipole` and `tilted_dipole` (l = 1)
+pick up 1/r², `y43` (l = 4) picks up 1/r⁵. `shifted_dipole` is evaluated
+directly from the physical target coordinates, being harmonic everywhere outside
+its source point. `state.x/y/z` are unit *directions*, so the surface formulas
+are unchanged at r = 1.
 
 ### Tangential field (`tangential_field` module)
 
@@ -299,6 +389,23 @@ x, y, z, area, potential, grad_r, grad_phi, grad_theta
 ```
 
 Values are written in scientific notation with 10 significant digits.
+
+**3-D runs (`n_radial > 1`)** write one CSV per shell instead, in the same
+format, plus a manifest:
+
+```
+<stem>_r000.csv, <stem>_r001.csv, …    one shell each
+<stem>_shells.txt                      "<k> <r_k> <file>" per line
+```
+
+`x y z` and `area` are the *physical* values at that radius (r·x and r²·area),
+so every existing plotting and comparison script works on a shell file
+unchanged. `grad_r grad_theta grad_phi` are surface quantities and are written
+only on shell 0, zero above it — 3-D field components are not computed yet.
+
+> The 10-significant-digit precision is a real floor for off-surface
+> verification: at r = 2.5 the potential is ~3·10⁻³, so the printed resolution
+> is ~10⁻¹³, which is where the convergence study bottoms out.
 
 ---
 

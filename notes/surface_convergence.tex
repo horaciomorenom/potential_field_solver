@@ -1,0 +1,346 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{microtype}
+\usepackage[colorlinks=true, linkcolor=black, urlcolor=blue]{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  frame=single,
+  rulecolor=\color{gray!50},
+  backgroundcolor=\color{gray!5},
+  columns=fullflexible,
+  breaklines=true,
+  xleftmargin=0pt,
+}
+
+\newcommand{\Br}{B_r}
+\newcommand{\dS}{\,\mathrm{d}S}
+
+\title{Improving surface convergence of the boundary-integral\\
+       potential-field solver}
+\author{Notes accompanying the 3-D radial extension}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+The solver evaluates the exterior Neumann problem as a direct boundary-integral
+quadrature over the unit sphere. After extending it to a 3-D radial grid, the
+potential off the surface converges spectrally, but \emph{on} the surface
+($r=1$) it converges only at first order in the grid spacing. These notes
+diagnose why, and show --- by direct numerical experiment --- that a
+singularity-subtraction correction based on an exactly known moment of the
+kernel improves the error by a factor of $374$ at $N=6498$ and raises the
+observed order from $1.0$ to $\approx 1.85$, while \emph{removing} an existing
+approximation rather than adding one. A secondary improvement --- correcting the
+quadrature weights, which are \emph{not} Gauss--Legendre despite the
+equiangular nodes --- is shown to be worthless on its own but to buy a further
+order once the first correction is in place.
+\end{abstract}
+
+\section{Setting}
+
+The solver computes
+\begin{equation}
+  \Psi(\mathbf{x}_t) \;=\; \frac{1}{4\pi} \int_{S^2} \Br(\mathbf{y})\,
+  G(\mathbf{x}_t, \mathbf{y}) \dS(\mathbf{y})
+  \;\approx\; \frac{1}{4\pi} \sum_j B_{r,j} \, G_{ij} \, A_j ,
+  \label{eq:quad}
+\end{equation}
+with the sources $\mathbf{y}$ always on the unit sphere and the exterior
+Neumann kernel
+\begin{equation}
+  G \;=\; \sum_{l \ge 0} \frac{2l+1}{l+1}\,
+          \frac{P_l(\cos\gamma)}{r_t^{\,l+1}}
+    \;=\; \frac{2}{R} + \ln\!\left(\frac{R + r_t - 1}{R + r_t + 1}\right),
+  \qquad R = |\mathbf{x}_t - \mathbf{y}| .
+  \label{eq:kernel}
+\end{equation}
+The singular $j = i$ term at $r_t = 1$ is currently replaced by an analytic
+self-interaction obtained by integrating $G$ over a spherical cap of the same
+area as the point's control area.
+
+\section{Diagnosis}
+
+Two measurements localise the problem.
+
+\paragraph{The rate is exactly first order.}
+For the $Y_4^3$ boundary condition on a uniform lat--lon grid, the area-weighted
+$L_2$ error at $r = 1$ gives the observed orders in $h$ shown in
+Table~\ref{tab:order}: a clean approach to $1.0$.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{rcc}
+\toprule
+$N$ & $L_2$ error & order in $h$ \\
+\midrule
+   50 & $1.845\times10^{-1}$ & --- \\
+  200 & $1.123\times10^{-1}$ & 0.81 \\
+  800 & $6.051\times10^{-2}$ & 0.91 \\
+ 3200 & $3.141\times10^{-2}$ & 0.95 \\
+\bottomrule
+\end{tabular}
+\caption{Surface convergence of the current scheme.}
+\label{tab:order}
+\end{table}
+
+\paragraph{The error is not at the poles.}
+Binning $|\Psi_{\text{computed}} - \Psi_{\text{exact}}|$ by latitude at
+$N = 3200$ gives a mean deviation of $2.8\times10^{-2}$ at $|{\rm lat}| <
+30^\circ$ and $2.9\times10^{-6}$ at $|{\rm lat}| > 85^\circ$ --- i.e.\ the error
+simply tracks the amplitude of the field and is spread uniformly. This rules
+out the polar anisotropy of the lat--lon cells, the $1/\sin\theta$ metric, and
+the cap approximation in the self-term as the leading cause.
+
+\paragraph{What is left: the near neighbours.}
+The culprit is the punctured quadrature of the $2/R$ singularity. The cleanest
+evidence is to quadrature the kernel \emph{alone}. Numerically,
+\begin{equation}
+  \sum_{j \ne i} G_{ij} A_j + G_{\text{self}}(A_i)
+  \;=\; 4\pi - 0.54
+  \qquad \text{at } N = 3200,
+\end{equation}
+a $13\%$ error that itself converges only as $O(h)$. The self cell is handled
+analytically; it is the ring of near neighbours, where $G$ is large but finite
+and badly resolved, that is lost.
+
+\section{Fix 1: singularity subtraction}
+
+The kernel has an exactly known zeroth moment. Because $G$ is diagonal in
+spherical harmonics with multiplier $(2l+1)/\bigl[(l+1) r_t^{\,l+1}\bigr]$ and
+$\int_{S^2} P_l \dS = 4\pi \delta_{l0}$, only the $l = 0$ term survives:
+\begin{equation}
+  \boxed{\;\int_{S^2} G(\mathbf{x}_t, \mathbf{y}) \dS(\mathbf{y})
+         \;=\; \frac{4\pi}{r_t}\;}
+  \label{eq:moment}
+\end{equation}
+Adding and subtracting a locally constant density $B_{r,i}$ and evaluating its
+contribution with \eqref{eq:moment} instead of the quadrature gives
+\begin{equation}
+  \Psi_i \;=\; \frac{1}{4\pi}\left[
+    \sum_{j \ne i} B_{r,j}\, G_{ij} A_j
+    \;+\; B_{r,i} \left( \frac{4\pi}{r_i} - \sum_{j \ne i} G_{ij} A_j \right)
+  \right].
+  \label{eq:sub}
+\end{equation}
+The near-singular contributions of the two sums cancel pointwise: whatever
+error the quadrature makes on the ring of near neighbours enters both terms and
+is removed to the extent that $\Br$ is locally constant there.
+
+\subsection*{Measured effect}
+
+Table~\ref{tab:gain} compares \eqref{eq:quad} and \eqref{eq:sub} on the $Y_4^3$
+case, uniform lat--lon grid, area-weighted $L_2$ error at $r = 1$.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{rccc}
+\toprule
+$N$ & current & subtracted & gain \\
+\midrule
+   50 & $1.845\times10^{-1}$ & $1.044\times10^{-2}$ & $17.7\times$ \\
+  200 & $1.123\times10^{-1}$ & $2.270\times10^{-3}$ & $49.5\times$ \\
+  800 & $6.051\times10^{-2}$ & $4.159\times10^{-4}$ & $145.5\times$ \\
+ 3200 & $3.141\times10^{-2}$ & $1.139\times10^{-4}$ & $275.9\times$ \\
+ 6498 & $2.231\times10^{-2}$ & $5.964\times10^{-5}$ & $\mathbf{374.1\times}$ \\
+\midrule
+\multicolumn{1}{l}{order in $h$} & $\to 1.0$ & $\to \approx 1.85$ & \\
+\bottomrule
+\end{tabular}
+\caption{Singularity subtraction at the surface. The gain grows with
+resolution because the order improves, not merely the constant.}
+\label{tab:gain}
+\end{table}
+
+\subsection*{Why this fix suits this codebase}
+
+\begin{itemize}
+  \item \textbf{It is about ten lines and costs no extra kernel evaluations.}
+        The second sum accumulates alongside the first in the existing inner
+        loop.
+  \item \textbf{It deletes \texttt{self\_potential()}.} The $j = i$ term of
+        \eqref{eq:sub} is $(B_{r,i} - B_{r,i}) = 0$, so the spherical-cap
+        approximation is no longer needed anywhere. This removes an
+        approximation rather than adding one.
+  \item \textbf{It stays compatible with fast summation.} Equation
+        \eqref{eq:sub} is
+        $\sum_j B_{r,j} G_{ij} A_j - B_{r,i} \sum_j G_{ij} A_j$: two kernel sums
+        with densities $\Br \! \cdot \! A$ and $A$. Both pass through a
+        tree/FMM evaluator unchanged, so it does not conflict with the
+        \texttt{fast-sphere-sums} direction, and it maps onto Kokkos exactly as
+        the present kernel does.
+\end{itemize}
+
+\section{Fix 2: the quadrature weights (only after Fix 1)}
+
+\subsection*{The equiangular grid is not Gauss--Legendre}
+
+It is worth stating plainly, because the names invite confusion. The
+\texttt{uniform} grid places nodes at $\theta_i = (i+\tfrac12)\Delta\theta$ and
+assigns weights $\sin\theta_i \,\Delta\theta\, \Delta\varphi$: this is the
+\emph{midpoint rule in $\theta$} with the spherical Jacobian folded into the
+weight. Gauss--Legendre instead places nodes at the roots of $P_{N_\theta}$ in
+$\mu = \cos\theta$ with matched weights, and is exact for polynomials in $\mu$
+of degree $\le 2N_\theta - 1$ --- i.e.\ for every spherical harmonic up to that
+degree. The two are different rules with very different exactness, as
+Table~\ref{tab:exact} shows: the equiangular rule does not integrate even a
+constant exactly, and already fails at degree $l = 2$ with $O(h^2)$ error.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{rccc}
+\toprule
+$N_\theta$ & rule & $\bigl|\sum_j w_j - 2\bigr|$ & error at $l = 2$ \\
+\midrule
+ 8 & equiangular, $\sin\theta\,\Delta\theta$ & $1.29\times10^{-2}$ & $1.35\times10^{-2}$ \\
+16 & equiangular, $\sin\theta\,\Delta\theta$ & $3.22\times10^{-3}$ & $3.25\times10^{-3}$ \\
+32 & equiangular, $\sin\theta\,\Delta\theta$ & $8.03\times10^{-4}$ & $8.05\times10^{-4}$ \\
+\midrule
+any & Gauss--Legendre & $0$ & $\sim\!10^{-16}$ \\
+any & equiangular, Fej\'er-1 weights & $0$ & $\sim\!10^{-16}$ \\
+\bottomrule
+\end{tabular}
+\caption{Exactness of the $\theta$ rules, measured on
+$\int_{-1}^{1} P_l(\mu)\,\mathrm{d}\mu$ (exact: $2$ for $l = 0$, $0$
+otherwise). The equiangular rule is second order; the other two are exact to
+machine precision up to high degree.}
+\label{tab:exact}
+\end{table}
+
+\subsection*{It is the weights, not the nodes}
+
+The last row of Table~\ref{tab:exact} is the useful one: keeping the
+\emph{existing} equiangular nodes and replacing only the weights by the
+Fej\'er-1 rule,
+\begin{equation}
+  w_i \;=\; \frac{2}{N_\theta}\left[
+    1 - 2\!\!\sum_{k=1}^{\lfloor N_\theta/2 \rfloor}\!\!
+    \frac{\cos(2k\theta_i)}{4k^2 - 1}
+  \right],
+  \qquad \theta_i = \Bigl(i + \tfrac12\Bigr)\frac{\pi}{N_\theta},
+  \label{eq:fejer}
+\end{equation}
+recovers machine-precision exactness without moving a single grid point. In the
+solver this performs identically to Gauss--Legendre
+(Table~\ref{tab:nodes}), so the node locations --- and anything that depends on
+them --- need not change at all.
+
+\subsection*{Measured effect, and why ordering matters}
+
+The intuition here runs backwards, which is worth recording. Improving the
+quadrature rule achieves \emph{nothing} on its own: the singular near field
+dominates and rule quality is irrelevant to it (Table~\ref{tab:nodes}, columns
+2 vs.\ 4 --- $1.837\times10^{-1}$ vs.\ $1.845\times10^{-1}$ at $N = 50$). Only
+once subtraction has removed that $O(h)$ bottleneck does the $O(h^2)$
+quadrature error become the limiting term, and fixing it then buys a further
+order.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{rccccc}
+\toprule
+$N$ & naive & naive\,+\,sub & GL (no sub) & Fej\'er-1\,+\,sub & GL\,+\,sub \\
+\midrule
+  800 & $6.051\times10^{-2}$ & $4.159\times10^{-4}$ & $5.992\times10^{-2}$ & $4.212\times10^{-4}$ & $4.049\times10^{-4}$ \\
+ 3200 & $3.141\times10^{-2}$ & $1.139\times10^{-4}$ & $3.125\times10^{-2}$ & $5.375\times10^{-5}$ & $5.270\times10^{-5}$ \\
+ 6498 & $2.231\times10^{-2}$ & $5.963\times10^{-5}$ & $2.223\times10^{-2}$ & $1.868\times10^{-5}$ & $\mathbf{1.842\times10^{-5}}$ \\
+\midrule
+\multicolumn{1}{l}{order in $h$} & $1.0$ & $1.83$ & $1.0$ & $2.98$ & $2.98$ \\
+\bottomrule
+\end{tabular}
+\caption{A better quadrature rule alone is ineffective (columns 2 vs.\ 4);
+combined with subtraction it adds another order. Fej\'er-1 on the existing
+equiangular nodes matches Gauss--Legendre to within $1.5\%$.}
+\label{tab:nodes}
+\end{table}
+
+The resulting ladder is coherent: $O(h)$ singularity-limited, $\to O(h^2)$
+quadrature-limited after subtraction, $\to O(h^3)$ once the quadrature is fixed
+too.
+
+\section{Side effect: the near-field band is repaired}
+
+Identity~\eqref{eq:moment} holds at \emph{every} radius, so the same correction
+applies off the surface. This matters because the 3-D extension exposed a
+severe near-field defect: for $0 < r - 1 \ll h$ the $2/R$ term is dominated by
+the single nearest source and the error grows like $h^2/(r-1)$, so a shell
+placed just above the surface can be far worse than the surface itself.
+Subtraction flattens it completely (Table~\ref{tab:nearfield}), which would
+remove the current $\mathrm{d}r \gtrsim h$ restriction on the radial grid.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{rccccc}
+\toprule
+$(r-1)/h$ & $0.0013$ & $0.013$ & $0.064$ & $0.26$ & $1.02$ \\
+\midrule
+current    & $1.04\times10^{1}$ & $9.98\times10^{-1}$ & $1.68\times10^{-1}$ & $2.13\times10^{-2}$ & $2.79\times10^{-4}$ \\
+subtracted & $1.71\times10^{-4}$ & $1.71\times10^{-4}$ & $1.72\times10^{-4}$ & $1.83\times10^{-4}$ & $2.18\times10^{-4}$ \\
+\bottomrule
+\end{tabular}
+\caption{$L_2$ error through the near-field band, $N = 2048$ ($h = 0.078$).}
+\label{tab:nearfield}
+\end{table}
+
+\paragraph{Caveat --- do not apply it globally.}
+Subtraction \emph{hurts} in the far field: at $r = 1.2$ the plain sum gives
+$2.8\times10^{-7}$ but the subtracted form gives $2.2\times10^{-4}$. The reason
+is that the constant-density sum $\sum_j G_{ij} A_j$ is itself poorly resolved
+at moderate radius --- the kernel has a peak of height $2/(r-1)$ spanning only
+two or three points --- whereas the oscillatory $\Br$ in the original sum lets
+aliasing errors cancel. The correction should therefore be applied on the
+surface and through the near-field band, and switched off for
+$r - 1 \gtrsim h$.
+
+\section{Recommended order of work}
+
+\begin{enumerate}
+  \item Implement \eqref{eq:sub} with a radius switch (subtraction for
+        $r - 1 \lesssim h$, plain sum beyond), and delete
+        \texttt{self\_potential()}.
+  \item Re-run \texttt{run\_convergence\_3d.sh} to confirm the prototype gains
+        carry into the solver, and re-examine the $\mathrm{d}r \gtrsim h$
+        warning in \texttt{RadialGridModule}, which should become unnecessary.
+  \item Only then replace the $\sin\theta\,\Delta\theta$ area weights in
+        \texttt{LatLonGridModule} by \eqref{eq:fejer}. This touches
+        \texttt{state.areas} only --- no node moves, no new \texttt{grid\_type},
+        and the CEA magnetogram mapping is unaffected. Note the weights are then
+        no longer literal cell areas, so any consumer that treats them as such
+        (e.g.\ area-weighted error norms) should be checked, though all
+        Fej\'er-1 weights are positive and sum exactly to $4\pi$.
+\end{enumerate}
+
+\paragraph{Unrelated but worth doing.} The cached icosahedral grids in
+\texttt{grids/ico/} store coordinates to six significant digits, placing those
+points $6.5\times10^{-7}$ off the unit sphere. This caps icosahedral accuracy at
+$\sim\!10^{-6}$ --- visible directly in the 3-D cross-check, which plateaus at
+$9\times10^{-7}$ while the lat--lon grid reaches $10^{-13}$. Regenerating the
+cache at full precision is cheap and independent of everything above.
+
+\section*{Appendix: 3-D convergence of the current scheme}
+
+For reference, Figure~\ref{fig:conv} is the convergence study of the code as it
+stands: first order on the surface, spectral collapse above it.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{../plots/convergence_3d.png}
+\caption{Convergence of $\Psi$ on the 3-D grid, $Y_4^3$ boundary condition,
+uniform lat--lon surface grid. Left: error vs.\ surface resolution, one line
+per shell. Right: error vs.\ shell radius, one line per resolution. The floor
+near $10^{-13}$ in the outer shells is the CSV output precision
+(\texttt{setprecision(10)}), not a property of the solver.}
+\label{fig:conv}
+\end{figure}
+
+\end{document}

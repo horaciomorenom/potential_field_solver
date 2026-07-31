@@ -1,9 +1,42 @@
 #include "modules/output_module.hpp"
+#include "grid3d.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
+
+// Write one shell (radius radii[k]) as a standalone CSV in the existing
+// surface format, so every downstream plotting/comparison script works on it
+// unchanged. Coordinates and areas are the physical ones at radius r:
+// x -> r*x, area -> r^2*area.
+//
+// grad_r / grad_theta / grad_phi are surface quantities; 3-D field components
+// are not computed yet, so they are written only on shell 0 and zero above it.
+static void write_shell(const std::string &path, const SimState &state, int k) {
+  std::ofstream f(path);
+  if (!f.is_open())
+    throw std::runtime_error("Cannot open output file: " + path);
+
+  const int N = state.n_surface;
+  const double r = state.radii[k];
+  const double r2 = r * r;
+  const bool surface = (k == 0);
+
+  f << std::scientific << std::setprecision(10);
+  f << "x,y,z,area,potential,grad_r,grad_phi,grad_theta\n";
+  for (int i = 0; i < N; ++i) {
+    f << r * state.x[i] << "," << r * state.y[i] << ","
+      << (state.z.empty() ? 0.0 : r * state.z[i]) << ","
+      << (state.areas.empty() ? 0.0 : r2 * state.areas[i]) << ","
+      << state.potential[idx3(k, i, N)] << ","
+      << (surface && !state.grad_r.empty() ? state.grad_r[i] : 0.0) << ","
+      << (surface && !state.grad_phi.empty() ? state.grad_phi[i] : 0.0) << ","
+      << (surface && !state.grad_theta.empty() ? state.grad_theta[i] : 0.0)
+      << "\n";
+  }
+}
 
 void OutputModule::execute(const RunConfig &cfg, SimState &state) {
   if (!cfg.write_output)
@@ -12,22 +45,43 @@ void OutputModule::execute(const RunConfig &cfg, SimState &state) {
   // Create the output file's parent directory if it doesn't exist, so namelists
   // can target subdirectories (e.g. outputs/solver/ico.csv) without a manual
   // mkdir. std::ofstream itself will not create missing parent directories.
-  auto parent = std::filesystem::path(cfg.output_file).parent_path();
+  const std::filesystem::path out(cfg.output_file);
+  auto parent = out.parent_path();
   if (!parent.empty())
     std::filesystem::create_directories(parent);
 
-  std::ofstream f(cfg.output_file);
-  if (!f.is_open())
-    throw std::runtime_error("Cannot open output file: " + cfg.output_file);
-
-  f << std::scientific << std::setprecision(10);
-  f << "x,y,z,area,potential,grad_r,grad_phi,grad_theta\n";
-  for (int i = 0; i < state.point_count; ++i) {
-    f << state.x[i] << "," << state.y[i] << ","
-      << (state.z.empty() ? 0.0 : state.z[i]) << ","
-      << (state.areas.empty() ? 0.0 : state.areas[i]) << ","
-      << state.potential[i] << "," << state.grad_r[i] << ","
-      << state.grad_phi[i] << "," << state.grad_theta[i] << "\n";
+  // Single shell: write exactly the file the namelist asked for, byte-for-byte
+  // as before the radial extension.
+  if (state.n_radial <= 1) {
+    write_shell(cfg.output_file, state, 0);
+    std::cout << "Output written to " << cfg.output_file << "\n";
+    return;
   }
-  std::cout << "Output written to " << cfg.output_file << "\n";
+
+  // Multiple shells: one CSV per shell, <stem>_r000<ext>, _r001, ... plus a
+  // manifest listing "<k> <r_k> <filename>" for driver scripts.
+  const std::filesystem::path stem = parent / out.stem();
+  const std::string ext = out.extension().string();
+
+  for (int k = 0; k < state.n_radial; ++k) {
+    std::ostringstream name;
+    name << stem.string() << "_r" << std::setw(3) << std::setfill('0') << k
+         << ext;
+    write_shell(name.str(), state, k);
+  }
+
+  const std::string manifest_path = stem.string() + "_shells.txt";
+  std::ofstream m(manifest_path);
+  if (!m.is_open())
+    throw std::runtime_error("Cannot open shell manifest: " + manifest_path);
+  m << "# k  radius  file\n" << std::scientific << std::setprecision(10);
+  for (int k = 0; k < state.n_radial; ++k) {
+    std::ostringstream name;
+    name << stem.string() << "_r" << std::setw(3) << std::setfill('0') << k
+         << ext;
+    m << k << " " << state.radii[k] << " " << name.str() << "\n";
+  }
+
+  std::cout << state.n_radial << " shells written to " << stem.string()
+            << "_r***" << ext << " (manifest: " << manifest_path << ")\n";
 }

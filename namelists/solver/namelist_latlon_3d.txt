@@ -1,0 +1,29 @@
+# 3-D reference case: Green's-function reconstruction of the scalar potential
+# on a stack of spherical shells above the source surface.
+#
+# The sources of the boundary integral always live on r = 1; the radial grid
+# only adds evaluation points. Shell 0 sits exactly on r = 1 and reproduces the
+# surface-only solve (including the analytic self-interaction term); shells
+# above it are non-singular.
+
+# Surface grid
+point_count 10082
+grid_type uniform   # uniform | uniform_cos_theta | icosahedral
+
+# Radial grid: uniform, node-centred, r_k = 1 + k*dr, dr = (r_max-1)/(n_radial-1)
+# Keep dr >~ the mean surface spacing h ~ sqrt(4*pi/N); the solver warns if not.
+n_radial 8
+r_max 2.5
+radial_grid_type uniform
+
+# Boundary conditions: dipole, tilted_dipole, shifted_dipole, y43
+boundary_conditions y43
+
+# Pipeline: surface grid -> radial shells -> set grad_r -> boundary integral
+#           -> surface tangential field (shell 0 only) -> write
+modules latlon_grid radial_grid boundary_conds potential tangential_field output
+
+# Output: one CSV per shell, results_latlon_3d_r000.csv ... _r007.csv,
+# plus the manifest results_latlon_3d_shells.txt
+write_output true
+output_file outputs/solver/results_latlon_3d.csv

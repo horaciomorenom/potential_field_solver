@@ -9,6 +9,7 @@
 #include "modules/magnetogram_module.hpp"
 #include "modules/output_module.hpp"
 #include "modules/potential_module.hpp"
+#include "modules/radial_grid_module.hpp"
 #include "modules/tangential_field_module.hpp"
 #include "structs.hpp"
 
@@ -35,6 +36,7 @@ static ModuleFactory make_factory() {
   return {
       {"latlon_grid", [] { return std::make_unique<LatLonGridModule>(); }},
       {"icos_grid", [] { return std::make_unique<IcosGridModule>(); }},
+      {"radial_grid", [] { return std::make_unique<RadialGridModule>(); }},
       {"potential", [] { return std::make_unique<PotentialModule>(); }},
       {"output", [] { return std::make_unique<OutputModule>(); }},
       {"boundary_conds",

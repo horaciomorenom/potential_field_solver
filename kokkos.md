@@ -97,6 +97,44 @@ Minimum C++ for Kokkos 4.x is C++17 — already required by this project.
   device-accessible. Neighbor access is irregular memory on GPU but correct;
   CSR keeps it as fast as it can be.
 
+## 4b. The 3-D (radial × surface) grid — porting seam already in place
+
+The radial extension was written to make this port mechanical rather than to
+pre-empt it. What it establishes:
+
+- **Only `potential` is 3-D.** Sources stay on the unit sphere, so `x`, `y`,
+  `z`, `areas` and `grad_r` remain rank-1 of length `n_surface` and are never
+  replicated per shell; target coordinates are formed on the fly as
+  `r_k · (x, y, z)`. Those stay `View<double*>`.
+- **`potential` becomes rank 2.** Today it is a flat `std::vector<double>` of
+  length `n_radial * n_surface`, addressed **exclusively** through
+  `idx3(k, i, n_surface)` in `src/include/grid3d.hpp`. That single helper is
+  the porting seam:
+
+  ```cpp
+  Kokkos::View<double**> potential("psi", n_radial, n_surface);  // layout unspecified
+  ```
+
+  Leave the layout unspecified on purpose — LayoutRight on CPU, LayoutLeft on
+  GPU — and iterate with `MDRangePolicy<Rank<2>>` over `(k, i)`. This is only
+  valid because no call site assumes which index is contiguous. **Do not
+  reintroduce hand-written `k * n_surface + i` expressions**; they silently
+  pin the layout and undo the benefit.
+- **The kernel is already device-ready.** `green_function` in
+  `potential_module.cpp` is pure arithmetic (no I/O, no exceptions, no `std::`
+  containers) and can be tagged `KOKKOS_INLINE_FUNCTION` as-is. It was also
+  reformulated to `2/R + log((R + r_t − 1)/(R + r_t + 1))`, which removes the
+  dot product and every cancellation-prone branch — one less source of
+  host/device numerical divergence.
+- **Parallelism is over the flattened target index** `n_radial * n_surface`,
+  which maps directly onto an `MDRangePolicy` over `(k, i)`. Each target still
+  writes only its own entry, so **no atomics**.
+- **Deferred optimisation, and why it matters here:** `cos γ` is independent of
+  `r_k`, so an `i`-outer / `j`-middle / `k`-inner ordering would hoist the
+  geometry out of the radial loop. It needs `n_radial` accumulators per thread
+  (team scratch on GPU), so it interacts with the choice of policy — do it
+  after the port, not before, and benchmark against the flat version.
+
 ## 5. Don't double-parallelize
 
 With the OpenMP backend, **remove raw `#pragma omp` directives** from any

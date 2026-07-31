@@ -17,6 +17,13 @@ struct RunConfig {
   bool remove_monopole = true;  // subtract area-weighted mean B_r from
                                 // magnetogram data (Green's function assumes
                                 // zero net flux)
+
+  // Radial (3-D) extension. Defaults reproduce the surface-only solve exactly:
+  // a single shell at r = 1.
+  int n_radial = 1;                       // number of spherical shells
+  double r_max = 1.0;                     // outermost radius (r_min is 1)
+  std::string radial_grid_type = "uniform"; // reserved: uniform_log, ...
+
   std::vector<std::string> modules; // pipeline execution order
 };
 
@@ -38,7 +45,19 @@ struct SimState {
   // icosahedral grids.
   std::vector<std::vector<int>> neighbors;
 
-  // Field values on the grid
+  // Radial shells. radii[k] is the radius of shell k; radii[0] == 1 is the
+  // source surface. Defaults to a single shell at r = 1 so a pipeline without
+  // the radial_grid module behaves exactly as the surface-only solver.
+  std::vector<double> radii{1.0};
+  int n_radial = 1;
+
+  // Field values on the grid.
+  //
+  // potential is 3-D: length n_radial * n_surface, indexed via
+  // idx3(k, i, n_surface) from grid3d.hpp. Shell 0 occupies the first
+  // n_surface entries, so surface-only consumers read it unchanged.
+  // grad_r / grad_theta / grad_phi remain surface quantities (length
+  // n_surface) -- 3-D field components are not yet computed.
   std::vector<double> potential; // scalar potential phi
   std::vector<double> grad_r;    // radial component of grad(phi)
   std::vector<double>
@@ -47,6 +66,7 @@ struct SimState {
       grad_theta; // polar component of grad(phi)      (co-latitude direction)
 
   // Metadata set by each module
-  int point_count = 0;
+  int point_count = 0; // number of surface points (== n_surface)
+  int n_surface = 0;   // surface point count, mirrors point_count
   double solve_residual = 0.0;
 };

@@ -43,6 +43,12 @@ RunConfig read_namelist(const std::string &filename) {
       std::string v;
       ss >> v;
       cfg.remove_monopole = parse_bool(v);
+    } else if (key == "n_radial") {
+      ss >> cfg.n_radial;
+    } else if (key == "r_max") {
+      ss >> cfg.r_max;
+    } else if (key == "radial_grid_type") {
+      ss >> cfg.radial_grid_type;
     } else if (key == "modules") {
       std::string mod;
       while (ss >> mod)

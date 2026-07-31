@@ -5,7 +5,7 @@
 
 # Grid
 point_count 64800
-grid_type uniform_theta
+grid_type uniform
 
 # Boundary condition (sets grad_r = B_r on the unit sphere)
 boundary_conditions dipole

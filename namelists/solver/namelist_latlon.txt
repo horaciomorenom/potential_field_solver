@@ -1,6 +1,6 @@
 # Grid parameters
 point_count 64800
-grid_type uniform_theta   # uniform | uniform_cos_theta | icosahedral
+grid_type uniform   # uniform | uniform_cos_theta | icosahedral
 
 
 # Boundary conditions: dipole, tilted_dipole

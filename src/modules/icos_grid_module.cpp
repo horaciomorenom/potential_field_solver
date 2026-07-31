@@ -66,6 +66,7 @@ static void load_precomputed_grid(int levels, SimState &state) {
   }
   
   state.point_count = point_count;
+  state.n_surface = point_count;
   // Initialize potential and gradient arrays
   state.potential.assign(point_count, 0.0);
   state.grad_r.assign(point_count, 0.0);
@@ -349,6 +350,7 @@ void IcosGridModule::execute(const RunConfig &cfg, SimState &state) {
 
   // --- Write into SimState ---
   state.point_count = N;
+  state.n_surface = N;
   state.x = std::move(xco);
   state.y = std::move(yco);
   state.z = std::move(zco);

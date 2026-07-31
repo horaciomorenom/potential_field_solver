@@ -27,6 +27,7 @@ void LatLonGridModule::execute(const RunConfig &cfg, SimState &state) {
   const int N = Ntheta * Nphi;
 
   state.point_count = N;
+  state.n_surface = N;
   state.x.resize(N);
   state.y.resize(N);
   state.z.resize(N);

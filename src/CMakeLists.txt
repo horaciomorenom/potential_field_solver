@@ -2,6 +2,7 @@ add_library(PotentialFieldSolver
     io_utils.cpp
     sphere_utils.cpp
     modules/latlon_grid_module.cpp
+    modules/radial_grid_module.cpp
     modules/icos_grid_module.cpp
     modules/potential_module.cpp
     modules/output_module.cpp

@@ -1,0 +1,25 @@
+# Ground truth for the 3-D reference case: the closed-form exterior solution
+# evaluated on the same stack of shells as namelists/solver/namelist_latlon_3d.txt.
+#
+# A degree-l harmonic decays as psi_l = Y_l / r^(l+1); for y43 (l = 4) that is
+# psi = z*x*(x^2 - 3*y^2) / r^5.
+
+# Surface grid (must match the solver namelist)
+point_count 10082
+grid_type uniform
+
+# Radial grid (must match the solver namelist)
+n_radial 8
+r_max 2.5
+radial_grid_type uniform
+
+# Boundary condition (sets grad_r = B_r on the unit sphere)
+boundary_conditions y43
+
+# Pipeline: surface grid -> radial shells -> set grad_r -> exact psi on every
+#           shell -> exact surface tangential field (shell 0) -> write
+modules latlon_grid radial_grid boundary_conds exact_potential exact_tangential_field output
+
+# Output
+write_output true
+output_file outputs/exact/exact_latlon_3d.csv

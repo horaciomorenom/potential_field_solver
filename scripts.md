@@ -90,6 +90,59 @@ runs the solver twice, and writes:
 
 ---
 
+## `run_convergence_3d.sh` — full 3-D grid (Y₄³ ground truth)
+
+```
+./run_convergence_3d.sh <max_steps> [output_dir] [grid_type]
+```
+
+| Argument | Default | Description |
+|---|---|---|
+| `max_steps` | required | Number of **surface** resolution levels to run |
+| `output_dir` | `outputs/convergence_data_3d` | Directory for CSV output |
+| `grid_type` | `uniform` | `uniform` or `uniform_cos_theta` |
+
+Refines the surface exactly as `run_convergence_latlon.sh` does (same
+`Ntheta = round(5·√2^(step−1))` ladder) while holding the radial grid fixed at
+whatever `namelists/solver/namelist_latlon_3d.txt` specifies (`n_radial`,
+`r_max`); the script errors out if the solver and exact namelists disagree on
+those. Each step evaluates the boundary integral on every shell and, separately,
+the exact ψ = Y₄³/r⁵ on the same shells.
+
+Output is one subdirectory per shell, each already in the layout
+`plot_convergence.py` expects, so a single shell can be plotted with the
+existing tool:
+
+```
+<output_dir>/shell_000/{reconstruction_<step>.csv, exact_<step>.csv, run_info.txt}
+<output_dir>/shell_001/…
+<output_dir>/radii.txt      # "<k> <r_k>" per shell
+<output_dir>/run_info.txt
+```
+
+---
+
+## `plot/plot_convergence_3d.py` — 3-D convergence plot
+
+```
+python plot/plot_convergence_3d.py <data_dir> [--metric l2|l_inf] [--field FIELD] [--save FILE]
+```
+
+Reads a `run_convergence_3d.sh` directory and draws two panels — error vs
+surface resolution with one line per shell, and error vs shell radius with one
+line per resolution — plus a table to stdout. The two regimes it is built to
+expose:
+
+- **on the source surface** (r = 1) the kernel is singular and the quadrature is
+  low order, so the error falls slowly (≈ O(N^−½));
+- **above the surface** the kernel is smooth and the error collapses
+  spectrally, improving further with increasing r.
+
+> The outer shells bottom out around 10⁻¹³ at high resolution. That is the CSV's
+> 10-significant-digit output precision, not a property of the solver.
+
+---
+
 ## `plot/plot_convergence.py` — convergence plot
 
 ```
@@ -118,4 +171,8 @@ python plot/plot_convergence.py data/latlon --save latlon_convergence.png
 # lat-lon, steps 1-7, uniform-in-theta
 ./run_convergence_latlon.sh 7 data/latlon_uniform uniform
 python plot/plot_convergence.py data/latlon_uniform --save latlon_uniform_convergence.png
+
+# full 3-D grid (Y43), steps 1-7, all shells
+./run_convergence_3d.sh 7 outputs/convergence_data_3d uniform
+python plot/plot_convergence_3d.py outputs/convergence_data_3d --save plots/convergence_3d.png
 ```
