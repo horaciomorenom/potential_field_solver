@@ -83,6 +83,11 @@ Minimum C++ for Kokkos 4.x is C++17 — already required by this project.
   - All source arrays (`x`, `y`, `z`, `grad_r`, `areas`) are read by every
     thread → keep them as contiguous Views; they're read-only in the kernel so
     no race concerns.
+  - **Singularity subtraction adds a second accumulator** (`kernel`) to the
+    inner loop in the near field, not a second pass — so on a `TeamPolicy` it
+    becomes a two-value `parallel_reduce` over `j` rather than one. Still no
+    atomics. Note it is also expressible as two independent kernel sums with
+    densities `B_r·A` and `A`, which is the form a tree/FMM evaluator wants.
   - **Scaling note:** O(N²) is the dominant cost. If N grows large, the longer-
     term win is a fast summation method (tree/FMM, cf. the `fast-sphere-sums`
     subproject) rather than parallelism alone — but the dense kernel ports to

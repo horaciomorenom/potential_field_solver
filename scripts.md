@@ -100,7 +100,7 @@ runs the solver twice, and writes:
 |---|---|---|
 | `max_steps` | required | Number of **surface** resolution levels to run |
 | `output_dir` | `outputs/convergence_data_3d` | Directory for CSV output |
-| `grid_type` | `uniform` | `uniform` or `uniform_cos_theta` |
+| `grid_type` | `uniform` | `uniform`, `uniform_cos_theta` or `gauss_legendre` |
 
 Refines the surface exactly as `run_convergence_latlon.sh` does (same
 `Ntheta = round(5·√2^(step−1))` ladder) while holding the radial grid fixed at
@@ -133,8 +133,9 @@ surface resolution with one line per shell, and error vs shell radius with one
 line per resolution — plus a table to stdout. The two regimes it is built to
 expose:
 
-- **on the source surface** (r = 1) the kernel is singular and the quadrature is
-  low order, so the error falls slowly (≈ O(N^−½));
+- **on the source surface** (r = 1) the kernel is singular; with singularity
+  subtraction the rate is O(h²) on `uniform` and O(h³) on `gauss_legendre`
+  (it was O(h) before that correction);
 - **above the surface** the kernel is smooth and the error collapses
   spectrally, improving further with increasing r.
 
@@ -175,4 +176,11 @@ python plot/plot_convergence.py data/latlon_uniform --save latlon_uniform_conver
 # full 3-D grid (Y43), steps 1-7, all shells
 ./run_convergence_3d.sh 7 outputs/convergence_data_3d uniform
 python plot/plot_convergence_3d.py outputs/convergence_data_3d --save plots/convergence_3d.png
+
+# same, on the Gauss-Legendre grid (third order at r=1 rather than second)
+./run_convergence_3d.sh 7 outputs/convergence_data_3d_gl gauss_legendre
+python plot/plot_convergence_3d.py outputs/convergence_data_3d_gl --save plots/convergence_3d_gl.png
 ```
+
+On `gauss_legendre` the driver automatically drops `tangential_field` from the
+pipeline, since its finite differences assume rows equispaced in θ.

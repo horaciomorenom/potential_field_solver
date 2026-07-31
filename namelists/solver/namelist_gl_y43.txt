@@ -1,0 +1,23 @@
+# Gauss-Legendre lat-lon grid: GL nodes in cos(theta), uniform in phi.
+#
+# The rule is exact for spherical harmonics up to degree 2*Ntheta-1, where the
+# "uniform" and "uniform_cos_theta" midpoint rules are only second order. This
+# only pays off because PotentialModule applies singularity subtraction in the
+# near field: without it the O(h) singular error dominates and the quadrature
+# rule is irrelevant. Together they give third-order convergence at r = 1.
+
+# Grid
+point_count 40962
+grid_type gauss_legendre   # uniform | uniform_cos_theta | gauss_legendre | icosahedral
+
+# Boundary conditions: dipole, tilted_dipole, shifted_dipole, y43
+boundary_conditions y43
+
+# Pipeline. Note: tangential_field is NOT included -- its finite differences
+# assume rows equispaced in theta, which Gauss-Legendre nodes are not, and it
+# rejects this grid. Use exact_tangential_field, or differentiate the kernel.
+modules latlon_grid boundary_conds potential output
+
+# Output
+write_output true
+output_file outputs/solver/results_gl_y43.csv

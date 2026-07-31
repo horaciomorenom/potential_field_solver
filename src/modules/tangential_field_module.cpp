@@ -162,6 +162,17 @@ void TangentialFieldModule::execute(const RunConfig &cfg, SimState &state) {
     compute_tangential_latlon(cfg, state);
   } else if (cfg.grid_type == "icosahedral") {
     compute_tangential_icosahedral(cfg, state);
+  } else if (cfg.grid_type == "gauss_legendre") {
+    // compute_tangential_latlon assumes rows equispaced in theta
+    // (dtheta = pi/Ntheta). Gauss-Legendre nodes are not, so the finite
+    // differences would be silently wrong rather than merely inaccurate.
+    // Differentiating the kernel analytically supersedes this path; until
+    // then, run exact_tangential_field or omit the module on this grid.
+    throw std::runtime_error(
+        "TangentialFieldModule: grid_type 'gauss_legendre' is not supported. "
+        "The finite-difference path assumes rows equispaced in theta, which "
+        "Gauss-Legendre nodes are not. Use 'exact_tangential_field', or drop "
+        "tangential_field from the pipeline on this grid.");
   } else {
     throw std::runtime_error(
         "TangentialFieldModule: unsupported grid_type '" + cfg.grid_type +

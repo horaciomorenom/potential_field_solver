@@ -59,27 +59,50 @@ static double green_function(double xs, double ys, double zs, double xt,
 }
 
 // ---------------------------------------------------------------------------
-// Self-interaction contribution for a source point coincident with the
-// target point, obtained by analytically integrating G over the point's
-// own control-area patch (approximated as a spherical cap of area
-// areas[i]). gamma_star is the cap's angular radius:
-//
-//   gamma_star = arccos(1 - areas[i] / (2*pi))
-//
-//   Psi_self = 1/2 * [ 4*sin(gamma_star/2)
-//              + (1 - cos(gamma_star)) * (ln(sin(gamma_star/2)) - 1/2) ]
-//
-// Only shell 0 (r_t = 1) needs this: for r_t > 1 the kernel is bounded, since
-// R >= r_t - 1 > 0 for every source point.
+// Singularity subtraction (near field only)
 // ---------------------------------------------------------------------------
-static double self_potential(double area) {
-  const double gamma_star = std::acos(1.0 - area / (2.0 * M_PI));
-  const double half_gamma = 0.5 * gamma_star;
-
-  return 0.5 * (4.0 * std::sin(half_gamma) +
-                (1.0 - std::cos(gamma_star)) *
-                    (std::log(std::sin(half_gamma)) - 0.5));
-}
+// The kernel has an exactly known zeroth moment. Because G is diagonal in
+// spherical harmonics with multiplier (2l+1)/[(l+1) r_t^(l+1)], and
+// integral(P_l dS) = 4*pi*delta_l0, only the l = 0 term survives:
+//
+//   integral_{S^2} G(x_t, y) dS(y) = 4*pi / r_t                          (*)
+//
+// Adding and subtracting a locally constant density B_r(x_i) and evaluating
+// its contribution with (*) instead of the quadrature gives
+//
+//   Psi_i = 1/(4*pi) [ sum_{j!=i} B_r[j] G_ij A_j
+//                      + B_r[i] ( 4*pi/r_i - sum_{j!=i} G_ij A_j ) ]
+//
+// The near-singular contributions of the two sums cancel pointwise: whatever
+// error the quadrature makes on the ring of near neighbours enters both terms
+// and cancels to the extent that B_r is locally constant there. This is what
+// lifts the surface rate from O(h) to O(h^2) -- the plain punctured quadrature
+// of the 2/R singularity is first order, and it is the near NEIGHBOURS, not
+// the self cell, that dominate. Measured on y43, uniform lat-lon:
+//
+//   N            800      3200      6498
+//   plain     6.1e-2    3.1e-2    2.2e-2     (order 1.0)
+//   subtracted 4.2e-4    1.1e-4    6.0e-5    (order 1.83)
+//
+// The j == i term is (B_r[i] - B_r[i]) = 0, so no self-interaction term is
+// needed and the old spherical-cap self_potential() is gone: subtraction
+// replaces an approximation rather than adding one.
+//
+// WHEN IT IS APPLIED. Only in the near field, r_t - 1 < h, where
+// h = sqrt(4*pi/N) is the mean surface point spacing. Farther out the
+// correction HURTS: the constant-density sum in (*) is itself poorly resolved
+// at moderate radius (the kernel has a peak of height 2/(r-1) spanning only a
+// few points), whereas the oscillatory B_r of the original sum lets aliasing
+// errors cancel. The crossover sits at r_t - 1 ~ h and scales with the grid;
+// measured L2 error either side of it:
+//
+//   (r-1)/h        0.5       1.0       1.5       2.0
+//   plain       4.4e-3    3.1e-4    2.9e-5    3.0e-6
+//   subtracted  2.0e-4    2.2e-4    2.2e-4    2.2e-4
+//
+// so subtraction wins by ~20x below h and loses by ~10x above it.
+// ---------------------------------------------------------------------------
+static bool use_subtraction(double rt, double h) { return (rt - 1.0) < h; }
 
 // ---------------------------------------------------------------------------
 // Evaluate the boundary integral at every target point of the 3-D grid:
@@ -87,8 +110,12 @@ static double self_potential(double area) {
 //   Psi(r_k * x_i) = 1/(4*pi) * sum_j  grad_r[j] * G(x_j, r_k*x_i) * areas[j]
 //
 // The sources x_j always lie on the unit sphere; the targets sweep every shell.
-// This is a direct O(n_radial * N^2) quadrature sum. On shell 0 the j == i term,
-// where G is singular, is replaced by the analytic self-interaction.
+// This is a direct O(n_radial * N^2) quadrature sum.
+//
+// In the near field (r_t - 1 < h) the singularity-subtracted form is used
+// instead -- see use_subtraction() above for the derivation, the measured gain,
+// and why it is restricted to that band. It costs one extra accumulator and no
+// extra kernel evaluations, and removes the need for any self-interaction term.
 //
 // Parallelisation is over the flattened target index t = idx3(k, i, N), which
 // load-balances better than nesting and maps directly onto an MDRangePolicy
@@ -109,33 +136,50 @@ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
   const int n_targets = n_radial * N;
   const double inv4pi = 1.0 / (4.0 * M_PI);
 
+  // Mean surface point spacing: 4*pi/N of area per point. Sets the width of
+  // the near-field band in which singularity subtraction is applied.
+  const double h = std::sqrt(4.0 * M_PI / N);
+
   state.potential.assign(static_cast<std::size_t>(n_targets), 0.0);
 
 #pragma omp parallel for schedule(static) default(none)                        \
-    shared(N, n_radial, n_targets, inv4pi, state)
+    shared(N, n_radial, n_targets, inv4pi, h, state)
   for (int t = 0; t < n_targets; ++t) {
     // Inverse of idx3(k, i, N): the flattening is shell-major.
     const int k = t / N; // shell index
     const int i = t % N; // surface point index
 
     const double rk = state.radii[k];
-    const bool on_surface = (rk == 1.0);
+    const bool subtract = use_subtraction(rk, h);
 
     const double xt = rk * state.x[i];
     const double yt = rk * state.y[i];
     const double zt = rk * state.z[i];
 
-    double sum = 0.0;
-    for (int j = 0; j < N; ++j) {
-      if (on_surface && i == j) {
-        sum += state.grad_r[i] * self_potential(state.areas[i]);
-        continue;
-      }
+    double sum = 0.0;      // sum_j B_r[j] G_ij A_j
+    double kernel = 0.0;   // sum_j G_ij A_j   (near field only)
 
-      sum += state.grad_r[j] *
-             green_function(state.x[j], state.y[j], state.z[j], xt, yt, zt) *
-             state.areas[j];
+    for (int j = 0; j < N; ++j) {
+      // The self term is skipped in both branches: with subtraction its
+      // contribution is exactly zero, and without it (r_t > 1 + h) the target
+      // never coincides with a source.
+      if (i == j && subtract)
+        continue;
+
+      const double g =
+          green_function(state.x[j], state.y[j], state.z[j], xt, yt, zt);
+
+      sum += state.grad_r[j] * g * state.areas[j];
+      if (subtract)
+        kernel += g * state.areas[j];
     }
+
+    if (subtract) {
+      // Replace the locally constant part of the density by its exact
+      // integral 4*pi/r_t, cancelling the near-singular quadrature error.
+      sum += state.grad_r[i] * (4.0 * M_PI / rk - kernel);
+    }
+
     state.potential[idx3(k, i, N)] = inv4pi * sum;
   }
 

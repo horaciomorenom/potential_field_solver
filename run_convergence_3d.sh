@@ -138,6 +138,15 @@ print(ntheta, 2 * ntheta * ntheta)
             -e "s/^grid_type .*/grid_type $GRID_TYPE/" \
             -e "s|^output_file .*|output_file $TMP_DIR/${kind}_${step}.csv|" \
             "$nl" > "$TMP_DIR/nl_${kind}_${step}.txt"
+
+        # The finite-difference tangential_field module assumes rows equispaced
+        # in theta, which Gauss-Legendre nodes are not, so it rejects that grid.
+        # The study measures the potential, so simply drop it there.
+        if [[ "$GRID_TYPE" == "gauss_legendre" ]]; then
+            sed -i.bak -e '/^modules /s/ tangential_field//' \
+                       "$TMP_DIR/nl_${kind}_${step}.txt"
+        fi
+
         "$SOLVER" "$TMP_DIR/nl_${kind}_${step}.txt" > /dev/null
     done
 

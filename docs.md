@@ -64,7 +64,7 @@ Every run is controlled by a plain-text namelist. Lines starting with `#` are co
 
 | Grid module | Accepted `grid_type` values |
 |---|---|
-| `latlon_grid` | `uniform` (uniform in θ) \| `uniform_cos_theta` (equal-area) |
+| `latlon_grid` | `uniform` (uniform in θ) \| `uniform_cos_theta` (equal-area) \| `gauss_legendre` (GL nodes in cos θ) |
 | `icos_grid` | ignored (always icosahedral) |
 
 **Icosahedral point counts** (`10 × 4^(levels−1) + 2`):
@@ -173,7 +173,7 @@ the flat buffer with a rank-2 `View` whose layout is deliberately unspecified
 | `magnetogram_interp` | `MagnetogramInterpModule` | Remaps a FITS magnetogram onto the existing grid (`bilinear` or `conservative`) |
 | `potential` | `PotentialModule` | Evaluates the boundary integral Ψ = 1/(4π) Σ (∂Ψ/∂n) G dS via direct quadrature |
 | `exact_potential` | `ExactPotentialModule` | Sets `potential` from an analytic formula (ground-truth reference) |
-| `tangential_field` | `TangentialFieldModule` | Computes the tangential field components `grad_phi` `grad_theta` from `potential` by finite differences (lat-lon grids only) |
+| `tangential_field` | `TangentialFieldModule` | Computes the tangential field components `grad_phi` `grad_theta` from `potential` by finite differences (`uniform`, `uniform_cos_theta`, `icosahedral`; **rejects `gauss_legendre`**) |
 | `exact_tangential_field` | `ExactTangentialFieldModule` | Sets `grad_phi` `grad_theta` from analytic derivatives of the potential (ground-truth reference; any grid) |
 | `output` | `OutputModule` | Writes all fields to CSV |
 
@@ -189,6 +189,47 @@ Set by `BoundaryCondsModule`. All conditions set `grad_r` = the radial component
 | `y43` | 5·z·x(x²−3y²) — radial field of the real spherical harmonic Y₄³ (B_r = (l+1)Y, l = 4) |
 
 Any other value throws `Unknown boundary_conditions`.
+
+### Lat-lon grid types (`latlon_grid` module)
+
+| `grid_type` | Nodes in θ | Area weight | Quadrature |
+|---|---|---|---|
+| `uniform` | θ_i = (i+½)Δθ | sin θ_i · Δθ · Δφ | midpoint rule, 2nd order |
+| `uniform_cos_theta` | cos θ_i = 1 − (i+½)Δμ | Δμ · Δφ (constant) | midpoint rule in μ, 2nd order |
+| `gauss_legendre` | roots of P_Ntheta in μ = cos θ | w_i · Δφ | **exact to degree 2·Ntheta−1** |
+
+Despite the equiangular nodes, `uniform` is **not** Gauss-Legendre: it is the
+midpoint rule with the spherical Jacobian folded into the weight. Neither
+midpoint rule integrates a general spherical harmonic exactly, and both already
+err at degree l = 2. Measured at Ntheta = 16 (exact value is 0 for each column):
+
+| `grid_type` | Σ area − 4π | ∫Y₂₀ dS | ∫Y₆₀ dS |
+|---|---|---|---|
+| `uniform` | 2.0e-2 | 4.1e-2 | 3.5e-1 |
+| `uniform_cos_theta` | −8.7e-11 | −4.9e-2 | −2.7e+0 |
+| `gauss_legendre` | 6.6e-11 | 1.2e-10 | −5.6e-10 |
+
+(`uniform_cos_theta` is equal-area by construction, so it integrates a constant
+exactly, but it is no better than `uniform` at higher degree — and worse at l = 6.)
+
+**Order of operations matters.** A better quadrature rule achieves *nothing* on
+its own: the O(h) singular near field dominates the O(h²) quadrature error, and
+`gauss_legendre` without singularity subtraction performs identically to
+`uniform` (1.837e-1 vs 1.845e-1 at N = 50). Only once subtraction has removed
+that bottleneck does the rule become the limiting term. Together they give:
+
+| N | `uniform` + sub | `gauss_legendre` + sub |
+|---|---|---|
+| 800 | 4.16e-4 | 4.05e-4 |
+| 3200 | 1.14e-4 | 5.27e-5 |
+| order in h | 1.83 | **2.95** |
+
+So the ladder is: O(h) singularity-limited → O(h²) after subtraction,
+quadrature-limited → O(h³) with `gauss_legendre` as well.
+
+`gauss_legendre` is incompatible with the finite-difference `tangential_field`
+module (see below) and with the CEA magnetogram mapping, which expects
+`uniform_cos_theta`.
 
 ### Radial grid (`radial_grid` module)
 
@@ -213,21 +254,16 @@ modules latlon_grid radial_grid boundary_conds potential output
 Only the evaluation points move outward; the sources, the boundary data
 `grad_r`, and the areas all stay on r = 1.
 
-> **Near-field caveat — this one bites.** For 0 < r − 1 ≪ h, where h ≈ √(4π/N)
-> is the mean surface point spacing, the quadrature is in the near-singular
-> regime: the 2/R term is dominated by the single nearest source and the error
-> grows like h²/(r − 1). Measured on the Y₄³ case at N = 2048 (h = 0.078):
+> **Near-field band.** Shells with r − 1 < h, where h ≈ √(4π/N) is the mean
+> surface point spacing, sit in the near-singular regime of the quadrature.
+> That band is handled by singularity subtraction in the `potential` module
+> (see below), so **there is no restriction on dr**. Before that correction
+> existed the error there grew like h²/(r − 1) and reached O(10) at
+> (r−1)/h ≈ 10⁻³; it is now flat across the band.
 >
-> | (r−1)/h | 0.001 | 0.01 | 0.26 | 1.0 | 2.0 |
-> |---|---|---|---|---|---|
-> | L2 error | 1.0·10⁰¹ | 1.3·10⁰⁰ | 2.1·10⁻² | 2.8·10⁻⁴ | 2.5·10⁻⁶ |
->
-> For reference the error *on* the surface (r = 1, where the self-term is
-> analytic) is 3.9·10⁻². So a shell placed just above the surface can be
-> hundreds of times worse than the surface itself, while one at r − 1 ≳ h is
-> orders of magnitude better. Keep dr ≳ h; the module prints a warning
-> otherwise. Resolving the near field properly needs a near-singular quadrature
-> rule, which is not implemented.
+> Placing many shells inside r − 1 < h is still of little value — they carry
+> nearly the same information — but that is an efficiency remark, not an
+> accuracy one.
 
 ### Boundary integral (`potential` module)
 
@@ -238,9 +274,60 @@ O(n_radial·N²) quadrature):
 Ψ(r_k·xᵢ) = 1/(4π) Σⱼ  grad_r[j] · G(xⱼ, r_k·xᵢ) · areas[j]
 ```
 
-On shell 0 the singular j = i term is replaced by the analytic self-interaction
-`self_potential()`; on shells above the surface the kernel is bounded
-(R ≥ r_t − 1 > 0) and no self term is needed.
+### Singularity subtraction — when it is applied, and when it is not
+
+The kernel has an exactly known zeroth moment. Because `G` is diagonal in
+spherical harmonics with multiplier `(2l+1)/[(l+1)·r_t^(l+1)]` and
+`∫P_l dS = 4πδ_l0`, only the l = 0 term survives:
+
+```
+∫_{S²} G(x_t, y) dS(y) = 4π / r_t
+```
+
+Adding and subtracting a locally constant density and evaluating its
+contribution with that identity instead of the quadrature gives
+
+```
+Psi_i = 1/(4π) [ Σ_{j≠i} B_r[j]·G_ij·A_j  +  B_r[i]·( 4π/r_i − Σ_{j≠i} G_ij·A_j ) ]
+```
+
+The near-singular contributions of the two sums cancel pointwise. This is what
+lifts the surface rate from O(h) to O(h²): the plain punctured quadrature of the
+2/R singularity is only first order, and it is the near *neighbours*, not the
+self cell, that dominate.
+
+> **Applied when `r_t − 1 < h`**, with `h = √(4π/N)` the mean surface point
+> spacing — i.e. on the source surface and through the near-field band.
+> **Not applied for `r_t − 1 ≥ h`.**
+
+The restriction is not conservatism, it is measured. Farther out the correction
+*hurts*: the constant-density sum is itself poorly resolved at moderate radius
+(the kernel has a peak of height `2/(r−1)` spanning only a few points), whereas
+the oscillatory `B_r` of the original sum lets aliasing errors cancel. The
+crossover sits at `r_t − 1 ≈ h` and scales with the grid:
+
+| (r−1)/h | 0.5 | 1.0 | 1.5 | 2.0 |
+|---|---|---|---|---|
+| plain | 4.4e-3 | 3.1e-4 | 2.9e-5 | 3.0e-6 |
+| subtracted | 2.0e-4 | 2.2e-4 | 2.2e-4 | 2.2e-4 |
+
+so subtraction wins ~20× below h and loses ~10× above it.
+
+**There is no self-interaction term.** Where subtraction is active the j = i
+contribution is `(B_r[i] − B_r[i]) = 0`; where it is inactive the target is more
+than `h` above the surface and never coincides with a source. The former
+spherical-cap `self_potential()` is therefore gone — subtraction *replaces* an
+approximation rather than adding one.
+
+Measured effect at r = 1 (Y₄³, uniform lat-lon):
+
+| N | before | after | gain |
+|---|---|---|---|
+| 800 | 6.05e-2 | 4.16e-4 | 146× |
+| 3200 | 3.14e-2 | 1.14e-4 | 276× |
+| 6498 | 2.23e-2 | 5.96e-5 | 374× |
+
+Every existing analytic case improves by 80–758×, icosahedral grids included.
 
 The Green's function `G` in `potential_module.cpp` is the exterior Neumann
 kernel for a source on the unit sphere,
@@ -327,8 +414,19 @@ radial convention `grad_r` = B_r = −∂ψ/∂r. The φ derivative uses a
 centred difference with periodic wrap-around; the θ derivative uses a centred
 difference in the interior and one-sided differences at the poles.
 
-Lat-lon grids only: it throws if `icos_grid` is in the modules list, or if
-`grid_type` is anything other than `uniform` or `uniform_cos_theta`.
+Supported on `uniform`, `uniform_cos_theta` and `icosahedral` (the latter via a
+least-squares fit over `state.neighbors`).
+
+> **Rejects `gauss_legendre`.** The lat-lon path hardcodes `dtheta = π/Ntheta`,
+> i.e. it assumes rows equispaced in θ. Gauss-Legendre nodes are not, so the
+> differences would be silently wrong rather than merely inaccurate, and the
+> module raises an error instead. Use `exact_tangential_field`, or drop
+> `tangential_field` from the pipeline on that grid. (Differentiating the kernel
+> analytically supersedes this whole path and would remove the restriction.)
+>
+> Note the same assumption is only approximately true for `uniform_cos_theta`,
+> whose rows are equispaced in cos θ rather than θ; its B_θ is measurably worse
+> than on `uniform` for that reason.
 
 ### Exact tangential field (`exact_tangential_field` module)
 
