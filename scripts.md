@@ -139,8 +139,11 @@ expose:
 - **above the surface** the kernel is smooth and the error collapses
   spectrally, improving further with increasing r.
 
-> The outer shells bottom out around 10⁻¹³ at high resolution. That is the CSV's
-> 10-significant-digit output precision, not a property of the solver.
+> Outer-shell floors are real, not artefacts: the CSV now carries full
+> `max_digits10` precision. On `gauss_legendre` the outer shells reach ~5·10⁻¹⁸
+> (machine roundoff); on `uniform` they stall near 10⁻¹³, which is genuine
+> midpoint-rule quadrature error — at N = 800, r = 2.5 the two differ by a
+> factor of 4·10⁶.
 
 ---
 

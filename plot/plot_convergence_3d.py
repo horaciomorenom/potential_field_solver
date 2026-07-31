@@ -18,10 +18,14 @@ Two panels:
   right  error at the finest resolution vs shell radius r
 
 The two regimes this is built to expose:
-  * on the source surface (r = 1) the kernel is singular and the quadrature is
-    low order, so the error falls slowly with N;
+  * on the source surface (r = 1) the kernel is singular; with singularity
+    subtraction the rate is O(h^2) on uniform and O(h^3) on gauss_legendre;
   * above the surface the kernel is smooth and the error collapses
     spectrally, improving further with increasing r.
+
+Outer-shell floors are physical, not print artefacts (the CSV carries full
+max_digits10 precision): ~5e-18 on gauss_legendre is machine roundoff, whereas
+the ~1e-13 stall on uniform is real midpoint-rule quadrature error.
 
 Usage
 -----

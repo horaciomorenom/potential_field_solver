@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 
@@ -24,7 +25,12 @@ static void write_shell(const std::string &path, const SimState &state, int k) {
   const double r2 = r * r;
   const bool surface = (k == 0);
 
-  f << std::scientific << std::setprecision(10);
+  // max_digits10 (17) guarantees every double round-trips exactly through the
+  // CSV. The former 10 was not enough for verification: off the source surface
+  // the solver is accurate to ~1e-15 relative, so the printed values saturated
+  // and convergence studies bottomed out on print quantisation rather than on
+  // the solver's real error.
+  f << std::scientific << std::setprecision(std::numeric_limits<double>::max_digits10);
   f << "x,y,z,area,potential,grad_r,grad_phi,grad_theta\n";
   for (int i = 0; i < N; ++i) {
     f << r * state.x[i] << "," << r * state.y[i] << ","
@@ -74,7 +80,9 @@ void OutputModule::execute(const RunConfig &cfg, SimState &state) {
   std::ofstream m(manifest_path);
   if (!m.is_open())
     throw std::runtime_error("Cannot open shell manifest: " + manifest_path);
-  m << "# k  radius  file\n" << std::scientific << std::setprecision(10);
+  m << "# k  radius  file\n"
+    << std::scientific
+    << std::setprecision(std::numeric_limits<double>::max_digits10);
   for (int k = 0; k < state.n_radial; ++k) {
     std::ostringstream name;
     name << stem.string() << "_r" << std::setw(3) << std::setfill('0') << k

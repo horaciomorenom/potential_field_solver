@@ -385,12 +385,44 @@ collapse above it.
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{../plots/convergence_3d.png}
-\caption{Convergence of $\Psi$ on the 3-D grid, $Y_4^3$ boundary condition,
-uniform lat--lon surface grid. Left: error vs.\ surface resolution, one line
-per shell. Right: error vs.\ shell radius, one line per resolution. The floor
-near $10^{-13}$ in the outer shells is the CSV output precision
-(\texttt{setprecision(10)}), not a property of the solver.}
+\caption{Equiangular (\texttt{uniform}) surface grid. Left: error vs.\ surface
+resolution, one line per shell. Right: error vs.\ shell radius, one line per
+resolution.}
 \label{fig:conv}
 \end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{../plots/convergence_3d_gl.png}
+\caption{The same study on the \texttt{gauss\_legendre} grid. The surface line
+is third order rather than second, and the outer shells now fall all the way to
+machine roundoff ($\sim\!5\times10^{-18}$) instead of stalling near
+$10^{-13}$.}
+\label{fig:convgl}
+\end{figure}
+
+\paragraph{A correction, and a second effect of the quadrature rule.}
+The outer-shell floor near $10^{-13}$ in Figure~\ref{fig:conv} was originally
+attributed to the CSV output precision. It is not: with the output raised to
+\texttt{max\_digits10} the floor persists on \texttt{uniform} while
+\texttt{gauss\_legendre} descends to machine roundoff. It is genuine
+midpoint-rule quadrature error. The far-field gain is far larger than the
+surface gain:
+
+\begin{center}
+\begin{tabular}{rccr}
+\toprule
+$N$ & \texttt{uniform} & \texttt{gauss\_legendre} & ratio \\
+\midrule
+  392 & $1.222\times10^{-9}$  & $1.387\times10^{-12}$ & $881\times$ \\
+  800 & $6.188\times10^{-11}$ & $1.545\times10^{-17}$ & $4\times10^{6}$ \\
+ 3200 & $2.215\times10^{-13}$ & $5.114\times10^{-18}$ & $4\times10^{4}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+($L_2$ error at $r = 2.5$. The ratio falls again at $N = 3200$ only because
+\texttt{gauss\_legendre} has already saturated at roundoff.)
 
 \end{document}

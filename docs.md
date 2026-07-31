@@ -486,7 +486,9 @@ The output CSV written by `OutputModule` has one row per grid point:
 x, y, z, area, potential, grad_r, grad_phi, grad_theta
 ```
 
-Values are written in scientific notation with 10 significant digits.
+Values are written in scientific notation with
+`std::numeric_limits<double>::max_digits10` precision, so every double
+round-trips through the CSV exactly.
 
 **3-D runs (`n_radial > 1`)** write one CSV per shell instead, in the same
 format, plus a manifest:
@@ -501,9 +503,11 @@ so every existing plotting and comparison script works on a shell file
 unchanged. `grad_r grad_theta grad_phi` are surface quantities and are written
 only on shell 0, zero above it — 3-D field components are not computed yet.
 
-> The 10-significant-digit precision is a real floor for off-surface
-> verification: at r = 2.5 the potential is ~3·10⁻³, so the printed resolution
-> is ~10⁻¹³, which is where the convergence study bottoms out.
+> Full precision matters for verification, not just tidiness. With the former
+> 10 digits the printed values saturated off the surface and convergence studies
+> bottomed out on print quantisation: on `gauss_legendre` the outer shells were
+> reported at ~10⁻¹⁸ when most points simply printed identical strings. At full
+> precision those shells resolve to ~5·10⁻¹⁸, genuine machine roundoff.
 
 ---
 
