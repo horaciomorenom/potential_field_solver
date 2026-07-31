@@ -139,11 +139,13 @@ expose:
 - **above the surface** the kernel is smooth and the error collapses
   spectrally, improving further with increasing r.
 
-> Outer-shell floors are real, not artefacts: the CSV now carries full
-> `max_digits10` precision. On `gauss_legendre` the outer shells reach ~5·10⁻¹⁸
-> (machine roundoff); on `uniform` they stall near 10⁻¹³, which is genuine
-> midpoint-rule quadrature error — at N = 800, r = 2.5 the two differ by a
-> factor of 4·10⁶.
+> Outer-shell floors are machine roundoff (~2·10⁻¹⁷), not print artefacts — the
+> CSV carries full `max_digits10` precision. **Both** grids get there; what
+> differs is how fast. At r = 2.5, `gauss_legendre` reaches roundoff by N ≈ 800
+> whereas `uniform` needs N ≈ 51200 — 64× the points, and ~4000× the work since
+> the sum is O(N²). Run the ladder to at least step 11-12 to see this; a study
+> truncated at N = 3200 makes the `uniform` far field look like it has a floor
+> near 10⁻¹³ when it is still converging.
 
 ---
 

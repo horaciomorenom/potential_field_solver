@@ -332,19 +332,22 @@ solver reproduces the prototype figures exactly (Table~\ref{tab:solver}).
 
 \begin{table}[H]
 \centering
-\begin{tabular}{rccc}
+\begin{tabular}{rcccc}
 \toprule
-$N$ & \texttt{uniform} (before) & \texttt{uniform} + sub & \texttt{gauss\_legendre} + sub \\
+$N$ & \texttt{uniform} (before) & \texttt{uniform} + sub & \texttt{gauss\_legendre} + sub & GL gain \\
 \midrule
-  800 & $6.051\times10^{-2}$ & $4.159\times10^{-4}$ & $4.049\times10^{-4}$ \\
- 1568 & $4.415\times10^{-2}$ & $2.179\times10^{-4}$ & $1.511\times10^{-4}$ \\
- 3200 & $3.141\times10^{-2}$ & $1.139\times10^{-4}$ & $\mathbf{5.270\times10^{-5}}$ \\
+    800 & $6.051\times10^{-2}$ & $4.159\times10^{-4}$ & $4.049\times10^{-4}$ & $1.0\times$ \\
+   3200 & $3.141\times10^{-2}$ & $1.139\times10^{-4}$ & $5.270\times10^{-5}$ & $2.2\times$ \\
+  25538 & ---                  & $1.648\times10^{-5}$ & $2.395\times10^{-6}$ & $6.9\times$ \\
+ 102152 & ---                  & $4.309\times10^{-6}$ & $\mathbf{3.014\times10^{-7}}$ & $14.3\times$ \\
 \midrule
-\multicolumn{1}{l}{order in $h$} & $1.0$ & $1.83$ & $2.95$ \\
+\multicolumn{1}{l}{order in $h$} & $1.0$ & $1.95 \to 2$ & $2.99 \to 3$ & \\
 \bottomrule
 \end{tabular}
-\caption{Solver-measured $L_2$ error of $\Psi$ at $r = 1$, $Y_4^3$. The final
-column is a factor of $596$ better than the starting point at $N = 3200$.}
+\caption{Solver-measured $L_2$ error of $\Psi$ at $r = 1$, $Y_4^3$, on a ladder
+run out to $452\times226$. The asymptotic rates are exactly $2$ and $3$; both
+approach them slowly from below, so a study truncated near $N = 3200$ reads
+$1.82$ and $2.95$.}
 \label{tab:solver}
 \end{table}
 
@@ -401,28 +404,40 @@ $10^{-13}$.}
 \label{fig:convgl}
 \end{figure}
 
-\paragraph{A correction, and a second effect of the quadrature rule.}
-The outer-shell floor near $10^{-13}$ in Figure~\ref{fig:conv} was originally
-attributed to the CSV output precision. It is not: with the output raised to
-\texttt{max\_digits10} the floor persists on \texttt{uniform} while
-\texttt{gauss\_legendre} descends to machine roundoff. It is genuine
-midpoint-rule quadrature error. The far-field gain is far larger than the
-surface gain:
+\paragraph{Two corrections, from running the ladder further.}
+Both concern claims made from a ladder truncated at $N = 3200$.
+
+First, the outer-shell floor near $10^{-13}$ in Figure~\ref{fig:conv} was
+initially attributed to the CSV output precision. It is not --- raising the
+output to \texttt{max\_digits10} left it in place. But neither is it a floor:
+run out to $N = 51200$, the \texttt{uniform} far field keeps descending to
+$1.5\times10^{-17}$, i.e.\ machine roundoff, the same place
+\texttt{gauss\_legendre} reaches. What differs is the rate.
 
 \begin{center}
-\begin{tabular}{rccr}
+\begin{tabular}{rcc}
 \toprule
-$N$ & \texttt{uniform} & \texttt{gauss\_legendre} & ratio \\
+$N$ & \texttt{uniform} & \texttt{gauss\_legendre} \\
 \midrule
-  392 & $1.222\times10^{-9}$  & $1.387\times10^{-12}$ & $881\times$ \\
-  800 & $6.188\times10^{-11}$ & $1.545\times10^{-17}$ & $4\times10^{6}$ \\
- 3200 & $2.215\times10^{-13}$ & $5.114\times10^{-18}$ & $4\times10^{4}$ \\
+    800 & $6.188\times10^{-11}$ & $1.545\times10^{-17}$ \\
+   3200 & $2.215\times10^{-13}$ & $5.114\times10^{-18}$ \\
+  12800 & $8.475\times10^{-16}$ & $8.127\times10^{-18}$ \\
+  51200 & $1.539\times10^{-17}$ & $1.552\times10^{-17}$ \\
 \bottomrule
 \end{tabular}
 \end{center}
 
 \noindent
-($L_2$ error at $r = 2.5$. The ratio falls again at $N = 3200$ only because
-\texttt{gauss\_legendre} has already saturated at roundoff.)
+($L_2$ error at $r = 2.5$.) \texttt{gauss\_legendre} reaches roundoff at
+$N \approx 800$; \texttt{uniform} needs $N \approx 51200$ --- $64\times$ the
+points, and since the sum is $O(N^2)$, some $4000\times$ the work for the same
+far-field answer. That, rather than the $14\times$ at the surface, is the real
+argument for the rule.
+
+Second, the surface rates quoted earlier as $1.83$ and $2.95$ were themselves
+low-$N$ readings. Continued to $N = 102152$ they settle at $1.95$ and $2.99$,
+i.e.\ exactly the $O(h^2)$ and $O(h^3)$ the analysis predicts. Convergence
+studies here need to run past $N \sim 10^4$ before the asymptotic rate is
+visible.
 
 \end{document}

@@ -218,11 +218,13 @@ its own: the O(h) singular near field dominates the O(h²) quadrature error, and
 `uniform` (1.837e-1 vs 1.845e-1 at N = 50). Only once subtraction has removed
 that bottleneck does the rule become the limiting term. Together they give:
 
-| N | `uniform` + sub | `gauss_legendre` + sub |
-|---|---|---|
-| 800 | 4.16e-4 | 4.05e-4 |
-| 3200 | 1.14e-4 | 5.27e-5 |
-| order in h | 1.83 | **2.95** |
+| N | `uniform` + sub | `gauss_legendre` + sub | GL gain |
+|---|---|---|---|
+| 800 | 4.16e-4 | 4.05e-4 | 1.0× |
+| 3200 | 1.14e-4 | 5.27e-5 | 2.2× |
+| 25538 | 1.65e-5 | 2.40e-6 | 6.9× |
+| 102152 | 4.31e-6 | 3.01e-7 | 14.3× |
+| order in h | 1.95 → 2 | **2.99 → 3** |
 
 So the ladder is: O(h) singularity-limited → O(h²) after subtraction,
 quadrature-limited → O(h³) with `gauss_legendre` as well.
@@ -326,6 +328,8 @@ Measured effect at r = 1 (Y₄³, uniform lat-lon):
 | 800 | 6.05e-2 | 4.16e-4 | 146× |
 | 3200 | 3.14e-2 | 1.14e-4 | 276× |
 | 6498 | 2.23e-2 | 5.96e-5 | 374× |
+
+(the rate approaches 2 slowly from below — 1.82 at N = 3200, 1.95 at N = 102152)
 
 Every existing analytic case improves by 80–758×, icosahedral grids included.
 
@@ -507,7 +511,8 @@ only on shell 0, zero above it — 3-D field components are not computed yet.
 > 10 digits the printed values saturated off the surface and convergence studies
 > bottomed out on print quantisation: on `gauss_legendre` the outer shells were
 > reported at ~10⁻¹⁸ when most points simply printed identical strings. At full
-> precision those shells resolve to ~5·10⁻¹⁸, genuine machine roundoff.
+> precision the off-surface shells resolve all the way down to genuine machine
+> roundoff, ~2·10⁻¹⁷, on both grids.
 
 ---
 

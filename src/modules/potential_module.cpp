@@ -41,7 +41,8 @@
 // direct Legendre summation), is finite and well conditioned for every
 // cos gamma including 1, and needs neither the dot product nor cos gamma. The
 // only remaining singularity is the genuine one at R = 0, r_t = 1, i.e. a
-// source coincident with a surface target, handled by self_potential() below.
+// source coincident with a surface target. That term is never evaluated: see
+// the singularity-subtraction note below, where it drops out exactly.
 //
 // The body is pure arithmetic (no I/O, no exceptions, no std:: containers) so
 // it can be tagged KOKKOS_INLINE_FUNCTION as-is during the Kokkos port. A
@@ -80,9 +81,12 @@ static double green_function(double xs, double ys, double zs, double xt,
 // of the 2/R singularity is first order, and it is the near NEIGHBOURS, not
 // the self cell, that dominate. Measured on y43, uniform lat-lon:
 //
-//   N            800      3200      6498
-//   plain     6.1e-2    3.1e-2    2.2e-2     (order 1.0)
-//   subtracted 4.2e-4    1.1e-4    6.0e-5    (order 1.83)
+//   N            800      3200     25538    102152
+//   plain     6.1e-2    3.1e-2         -         -   (order 1.0)
+//   subtracted 4.2e-4    1.1e-4    1.6e-5    4.3e-6  (order -> 1.95)
+//
+// The rate approaches 2 only slowly from below (1.82 at N = 3200); it is
+// quadrature-limited there, and the gauss_legendre grid lifts it to 3.
 //
 // The j == i term is (B_r[i] - B_r[i]) = 0, so no self-interaction term is
 // needed and the old spherical-cap self_potential() is gone: subtraction

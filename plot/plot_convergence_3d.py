@@ -23,9 +23,11 @@ The two regimes this is built to expose:
   * above the surface the kernel is smooth and the error collapses
     spectrally, improving further with increasing r.
 
-Outer-shell floors are physical, not print artefacts (the CSV carries full
-max_digits10 precision): ~5e-18 on gauss_legendre is machine roundoff, whereas
-the ~1e-13 stall on uniform is real midpoint-rule quadrature error.
+Outer-shell floors are machine roundoff (~2e-17), not print artefacts -- the CSV
+carries full max_digits10 precision. Both grids reach it; gauss_legendre needs
+N ~ 800 where uniform needs N ~ 51200 (64x the points, ~4000x the work). Run the
+ladder to step 11-12: truncated at N = 3200 the uniform far field looks like it
+has a floor near 1e-13 when it is still converging.
 
 Usage
 -----
