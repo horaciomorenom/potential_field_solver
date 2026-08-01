@@ -1,5 +1,5 @@
 #include "modules/fieldline_module.hpp"
-#include "greens.hpp"
+#include "field_eval.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -27,88 +27,8 @@ struct FieldLine {
   std::string status; // closed | open | truncated | null
 };
 
-// ---------------------------------------------------------------------------
-// B(x_t) = -1/(4*pi) sum_j grad_r[j] grad_t G(x_j, x_t) areas[j].
-//
-// In the near band r_t - 1 < h the same locally-constant-density subtraction
-// as the potential solve is applied, anchored at the nearest source i*
-// (argmin R, found inside the same O(N) loop) and using the exact vector
-// moment integral grad_t G dS = -(4*pi/r_t^3) x_t from greens.hpp:
-//
-//   sum_{j != i*} (g_j - g_i*) gradG_j A_j  +  g_i* * moment
-//
-// The j = i* term of the subtracted sum is identically zero, so removing the
-// accumulated i* contribution afterwards cancels it exactly in floating point.
-// ---------------------------------------------------------------------------
-void eval_B(const SimState &state, double h, double xt, double yt, double zt,
-            double &Bx, double &By, double &Bz) {
-  const int N = state.n_surface;
-  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
-
-  // The kernel is only valid for r_t > 1; a stage point at or below the
-  // surface (possible only with hand-tuned step/termination radii) returns
-  // B = 0, which the tracer reports as a null termination instead of NaNs.
-  if (rt <= 1.0) {
-    Bx = By = Bz = 0.0;
-    return;
-  }
-
-  const bool subtract = use_subtraction(rt, h);
-
-  double sx = 0, sy = 0, sz = 0; // sum_j g_j gradG_j A_j
-  double kx = 0, ky = 0, kz = 0; // sum_j gradG_j A_j (near band only)
-  int istar = -1;
-  double R2min = std::numeric_limits<double>::infinity();
-  double ax_star = 0, ay_star = 0, az_star = 0; // gradG_{i*} A_{i*}
-
-  for (int j = 0; j < N; ++j) {
-    double gx, gy, gz;
-    green_function_gradient(state.x[j], state.y[j], state.z[j], xt, yt, zt, gx,
-                            gy, gz);
-    const double A = state.areas[j];
-    sx += state.grad_r[j] * gx * A;
-    sy += state.grad_r[j] * gy * A;
-    sz += state.grad_r[j] * gz * A;
-
-    if (subtract) {
-      kx += gx * A;
-      ky += gy * A;
-      kz += gz * A;
-      const double dx = xt - state.x[j];
-      const double dy = yt - state.y[j];
-      const double dz = zt - state.z[j];
-      const double R2 = dx * dx + dy * dy + dz * dz;
-      if (R2 < R2min) {
-        R2min = R2;
-        istar = j;
-        ax_star = gx * A;
-        ay_star = gy * A;
-        az_star = gz * A;
-      }
-    }
-  }
-
-  if (subtract) {
-    const double g0 = state.grad_r[istar];
-    // Remove i* from both sums (exact cancellation of the near-singular term),
-    // then add the locally constant density evaluated with the exact moment.
-    sx -= g0 * ax_star;
-    sy -= g0 * ay_star;
-    sz -= g0 * az_star;
-    kx -= ax_star;
-    ky -= ay_star;
-    kz -= az_star;
-    const double m = -4.0 * M_PI / (rt * rt * rt);
-    sx += g0 * (m * xt - kx);
-    sy += g0 * (m * yt - ky);
-    sz += g0 * (m * zt - kz);
-  }
-
-  const double inv4pi = 1.0 / (4.0 * M_PI);
-  Bx = -inv4pi * sx;
-  By = -inv4pi * sy;
-  Bz = -inv4pi * sz;
-}
+// B is evaluated by eval_B from field_eval.hpp -- the differentiated boundary
+// integral, shared with the b_field module.
 
 // Reason a single-direction trace stopped.
 enum class Stop { footpoint, open, truncated, null_point };

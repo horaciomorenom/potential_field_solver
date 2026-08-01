@@ -17,7 +17,7 @@ This file provides essential guidance for agents working with the potential_fiel
   - `namelists/solver/namelist_magnetogram.txt`
   - `namelists/exact/namelist_exact_ico.txt`
   - `namelists/exact/namelist_exact_latlon.txt`
-  - `namelists/tests/` — dipole / analytical / error / tangential test configs
+  - `namelists/tests/` — dipole / analytical / error / b_field test configs
 - Solver CSV output goes to `outputs/<category>/` (gitignored, created automatically).
 
 ## Key Files

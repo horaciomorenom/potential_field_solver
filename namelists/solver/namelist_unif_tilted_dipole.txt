@@ -8,7 +8,7 @@ boundary_conditions tilted_dipole
 
 # Pipeline modules to run (in order)
 # Available: grid, potential, gradient, output
-modules latlon_grid boundary_conds potential tangential_field output
+modules latlon_grid boundary_conds potential b_field output
 
 # Output
 write_output true

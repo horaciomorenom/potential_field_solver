@@ -1,5 +1,5 @@
 # Test configuration for tangential field computation
-# Uses lat-lon grid with the new tangential_field module
+# Uses a lat-lon grid with the b_field module (differentiated kernel).
 
 point_count 162
 grid_type uniform   # uniform | uniform_cos_theta
@@ -12,7 +12,7 @@ tolerance 1e-6
 max_iterations 1000
 
 # Pipeline modules to run (in order)
-modules latlon_grid boundary_conds potential tangential_field output
+modules latlon_grid boundary_conds potential b_field output
 
 # Output
 write_output true

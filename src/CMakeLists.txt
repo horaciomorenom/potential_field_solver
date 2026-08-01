@@ -10,7 +10,7 @@ add_library(PotentialFieldSolver
     modules/exact_potential_module.cpp
     modules/magnetogram_module.cpp
     modules/magnetogram_interp_module.cpp
-    modules/tangential_field_module.cpp
+    modules/b_field_module.cpp
     modules/exact_tangential_field_module.cpp
     modules/fieldline_module.cpp
     fits_utils.cpp

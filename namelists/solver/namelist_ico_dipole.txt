@@ -10,9 +10,9 @@ icos_levels 7
 boundary_conditions dipole
 
 # Pipeline: build grid -> set grad_r -> compute psi 
-# -> compute tangential_field -> write output
+# -> compute b_field -> write output
 
-modules icos_grid boundary_conds potential tangential_field output
+modules icos_grid boundary_conds potential b_field output
 
 # Output
 write_output true

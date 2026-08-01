@@ -11,7 +11,7 @@ grid_type uniform_cos_theta
 boundary_conditions dipole
 
 # Pipeline: build grid -> set grad_r -> compute exact psi
-->  compute exact tangential derivatives -> write
+#           -> compute exact B on every shell -> write
 modules latlon_grid boundary_conds exact_potential exact_tangential_field output
 
 # Output

@@ -235,12 +235,15 @@ $1.842\times10^{-5}$ at $N = 6498$). A separate grid type was chosen instead so
 that the existing grids, and everything downstream that assumes their weights
 are literal cell areas, are left untouched.
 
-Two consequences of the new grid, both documented in \texttt{docs.md}:
-the finite-difference \texttt{tangential\_field} module \emph{rejects} it,
-because that path hardcodes $\mathrm{d}\theta = \pi/N_\theta$ and
-Gauss--Legendre rows are not equispaced in $\theta$ (it would be silently
-wrong, not merely inaccurate); and the CEA magnetogram mapping still expects
-\texttt{uniform\_cos\_theta}.
+One consequence of the new grid, documented in \texttt{docs.md}: the CEA
+magnetogram mapping still expects \texttt{uniform\_cos\_theta}.
+
+A second one has since been removed. The finite-difference tangential-field
+module \emph{rejected} this grid, because that path hardcoded
+$\mathrm{d}\theta = \pi/N_\theta$ and Gauss--Legendre rows are not equispaced in
+$\theta$ (it would have been silently wrong, not merely inaccurate). It has been
+replaced by \texttt{b\_field}, which differentiates the kernel analytically and
+is grid-agnostic.
 
 \subsection*{Measured effect, and why ordering matters}
 

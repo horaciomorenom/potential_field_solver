@@ -183,8 +183,8 @@ the flat buffer with a rank-2 `View` whose layout is deliberately unspecified
 | `magnetogram_interp` | `MagnetogramInterpModule` | Remaps a FITS magnetogram onto the existing grid (`bilinear` or `conservative`) |
 | `potential` | `PotentialModule` | Evaluates the boundary integral Ψ = 1/(4π) Σ (∂Ψ/∂n) G dS via direct quadrature |
 | `exact_potential` | `ExactPotentialModule` | Sets `potential` from an analytic formula (ground-truth reference) |
-| `tangential_field` | `TangentialFieldModule` | Computes the tangential field components `grad_phi` `grad_theta` from `potential` by finite differences (`uniform`, `uniform_cos_theta`, `icosahedral`; **rejects `gauss_legendre`**) |
-| `exact_tangential_field` | `ExactTangentialFieldModule` | Sets `grad_phi` `grad_theta` from analytic derivatives of the potential (ground-truth reference; any grid) |
+| `b_field` | `BFieldModule` | Computes all three components of **B** = −∇ψ on every shell by differentiating the boundary-integral kernel; needs no `potential` (any grid) |
+| `exact_tangential_field` | `ExactTangentialFieldModule` | Sets `b_r` `b_theta` `b_phi` from the analytic solution on every shell (ground-truth reference; any grid) |
 | `output` | `OutputModule` | Writes all fields to CSV |
 | `fieldline_trace` | `FieldlineModule` | Traces magnetic field lines of B = −∇Ψ by RK4 through the boundary integral's target gradient; writes its own polyline CSV (see below) |
 
@@ -240,9 +240,10 @@ that bottleneck does the rule become the limiting term. Together they give:
 So the ladder is: O(h) singularity-limited → O(h²) after subtraction,
 quadrature-limited → O(h³) with `gauss_legendre` as well.
 
-`gauss_legendre` is incompatible with the finite-difference `tangential_field`
-module (see below) and with the CEA magnetogram mapping, which expects
-`uniform_cos_theta`.
+`gauss_legendre` is incompatible with the CEA magnetogram mapping, which
+expects `uniform_cos_theta`. (It used to be incompatible with the tangential
+field too; `b_field` differentiates the kernel analytically and has no such
+restriction.)
 
 ### Radial grid (`radial_grid` module)
 
@@ -419,50 +420,134 @@ directly from the physical target coordinates, being harmonic everywhere outside
 its source point. `state.x/y/z` are unit *directions*, so the surface formulas
 are unchanged at r = 1.
 
-### Tangential field (`tangential_field` module)
+### Magnetic field (`b_field` module)
 
-Computes the tangential components of the magnetic field B = −∇ψ from
-`state.potential` by finite differences on the lat-lon grid, filling
-`grad_phi` = B_φ = −(1/sin θ)∂ψ/∂φ (longitude direction) and
-`grad_theta` = B_θ = −∂ψ/∂θ (co-latitude direction), consistent with the
-radial convention `grad_r` = B_r = −∂ψ/∂r. The φ derivative uses a
-centred difference with periodic wrap-around; the θ derivative uses a centred
-difference in the interior and one-sided differences at the poles.
+Computes **all three** components of B = −∇ψ at every target of the 3-D grid by
+differentiating the boundary-integral kernel with respect to the target
+(`green_function_gradient` in `src/include/greens.hpp`, summed by `eval_B` in
+`src/include/field_eval.hpp`, shared with the field-line tracer):
 
-Supported on `uniform`, `uniform_cos_theta` and `icosahedral` (the latter via a
-least-squares fit over `state.neighbors`).
+```
+B(x) = −1/(4π) Σ_j grad_r[j] ∇_t G(x_j, x) areas[j]
+```
 
-> **Rejects `gauss_legendre`.** The lat-lon path hardcodes `dtheta = π/Ntheta`,
-> i.e. it assumes rows equispaced in θ. Gauss-Legendre nodes are not, so the
-> differences would be silently wrong rather than merely inaccurate, and the
-> module raises an error instead. Use `exact_tangential_field`, or drop
-> `tangential_field` from the pipeline on that grid. (Differentiating the kernel
-> analytically supersedes this whole path and would remove the restriction.)
->
-> Note the same assumption is only approximately true for `uniform_cos_theta`,
-> whose rows are equispaced in cos θ rather than θ; its B_θ is measurably worse
-> than on `uniform` for that reason.
+It fills `state.b_r`, `state.b_theta`, `state.b_phi` (3-D, `idx3`-indexed like
+`potential`), which `output` writes into the `grad_r` / `grad_phi` /
+`grad_theta` CSV columns on **every** shell.
 
-### Exact tangential field (`exact_tangential_field` module)
+The only inputs are the surface sources `x y z areas grad_r`, so **`b_field`
+replaces the potential solve rather than following it**: the pipeline
 
-Evaluates the tangential components of the magnetic field B = −∇ψ directly
-from their analytic formulas, filling `grad_theta` = B_θ = −∂ψ/∂θ and
-`grad_phi` = B_φ = −(1/sin θ)∂ψ/∂φ.
-This matches the convention of `tangential_field`, so the result
-is the ground-truth reference for comparing against the finite-difference
-tangential field. Being pointwise, it is grid-agnostic (lat-lon and icosahedral
-grids both work).
+```
+modules latlon_grid radial_grid boundary_conds b_field output
+```
 
-| `boundary_conditions` | `grad_theta` = −∂ψ/∂θ | `grad_phi` = −(1/sin θ)∂ψ/∂φ |
-|---|---|---|
-| `dipole` | sin θ | 0 |
-| `tilted_dipole` | cos α sin θ − sin α cos θ cos φ | sin α sin φ |
-| `shifted_dipole` | 3z D⁻⁵ (Δ·rθ) − D⁻³ zθ | 3z D⁻⁵ (Δ·rφ) − D⁻³ zφ |
-| `y43` | sin²θ (sin²θ − 3cos²θ) cos 3φ | 3 cos θ sin²θ sin 3φ |
+produces the radial and tangential fields with no `potential` module at all
+(see `namelists/solver/namelist_bfield_direct.txt`; the potential column is
+written as zero). It is also grid-agnostic — no row-spacing assumption and no
+adjacency list — so it runs on `gauss_legendre` and `icosahedral` alike.
 
-(α = 45°; for `shifted_dipole`, Δ = r − r₀, and rθ, rφ are the θ/φ derivatives
-of the Cartesian position. The `grad_phi` column includes the 1/sin θ metric
-factor.) Any other value throws (only the four above are supported).
+Cost is O(n_radial · N²), the same shape as the potential solve, at roughly
+3–4× the per-pair work. It is OpenMP-parallel over the flattened target index.
+
+#### On the source surface (r = 1)
+
+Shell 0 is the delicate case, and the near-band singularity subtraction that
+`potential` uses carries over to it unchanged, for three reasons:
+
+1. The target coincides with one source, where ∇_tG is singular. That term is
+   skipped; its true subtracted value (g_i − g_i)∇G is zero anyway, and it
+   becomes the subtraction anchor with zero accumulated contribution.
+2. The vector moment ∫∇_tG dS = −(4π/r³)x evaluates to −4πx at r = 1, which is
+   the **exterior limit**. The principal value there would be −2πx; the missing
+   −2π is exactly the jump in ∂ψ/∂r across the surface, so using the
+   exterior-limit value returns the exterior boundary value of B with no
+   separate jump term.
+3. Subtraction is mandatory here rather than optional: the tangential part of
+   the leading −2d/R³ singularity is a Cauchy kernel of size 2/R², divergent
+   under plain quadrature, and the O(R) factor (g_j − g_i) is what tames it to
+   an integrable ~1/R. `use_subtraction(1, h)` is true for every h > 0, so the
+   existing band predicate already selects it.
+
+A pleasant consequence: **B_r on shell 0 is exact to machine precision.** The
+radial component of ∇_tG vanishes *identically* for a source and target both on
+the unit sphere —
+
+```
+(∇_t G)·r̂ = −1/(R+2) + 1/(R+2) = 0
+```
+
+— so the whole quadrature sum drops out and B_r reduces to the moment term,
+i.e. to the prescribed `grad_r`. Measured deviation is 3e-15 at N = 40898 and
+does not grow with N. (On the icosahedral grid it floors at ~2e-6, which is that
+grid's own deviation from the unit sphere, not a solver error.)
+
+#### Accuracy
+
+Off the surface the kernel is smooth and the result is essentially exact.
+Relative L2 error of the full B vector, y43 on `uniform`, r_max = 2.5:
+
+| r | (r−1)/h | N = 3200 | N = 12800 | N = 51200 |
+|---|---|---|---|---|
+| 1.000 | 0 | 6.9e-2 | 3.5e-2 | 1.7e-2 |
+| 1.214 | 13.7 | 9.7e-7 | 1.8e-11 | 6.7e-14 |
+| 1.643 | 41.0 | 3.7e-10 | 1.4e-12 | 9.2e-15 |
+| 2.500 | 95.8 | 1.5e-10 | 5.8e-13 | 8.7e-15 |
+
+The approach to the surface is exponential in (r−1)/h — at N = 12800 the
+relative error is 1.6e-4 at 2h, 1.6e-6 at 3h and 2.0e-8 at 4h, with a local
+bump at exactly (r−1)/h = 1 where the subtraction band ends, mirroring the
+scalar solver's measured crossover.
+
+**On the surface itself the tangential components are only first order**, which
+is the classical rate for a Cauchy principal-value integral under punctured
+quadrature with constant-density subtraction. Against the finite-difference
+`tangential_field` module this replaced (L2 of the tangential deviation, y43):
+
+| grid | N | `b_field` | old finite differences |
+|---|---|---|---|
+| `uniform` | 51200 | 1.9e-2 (O(h)) | **4.8e-4 (O(h²))** |
+| `uniform_cos_theta` | 51200 | **1.7e-2 (O(h))** | 1.4e-1 (does not converge) |
+| `icosahedral` | 10242 | 3.9e-2 (O(h)) | **4.8e-3 (O(h^1.6))** |
+| `gauss_legendre` | any | works | module raised an error |
+
+So the trade is explicit: on grids where the finite differences were valid
+(`uniform`, `icosahedral`) they were more accurate *at the surface*, but they
+did not converge at all on `uniform_cos_theta`, could not run on
+`gauss_legendre`, gave nothing off the surface, gave nothing for B_r, and
+required the potential solve first. Recovering second-order accuracy in the
+tangential surface value would need a genuinely singular quadrature (a
+Duffy/polar rule, or a locally *linear* density subtraction) rather than the
+constant-density subtraction used here.
+
+### Exact magnetic field (`exact_tangential_field` module)
+
+Evaluates all three components of B = −∇ψ from the analytic solutions, on every
+shell, into the same `b_r` / `b_theta` / `b_phi` arrays with the same
+conventions as `b_field` — so it is the point-by-point ground truth for it, off
+the surface as well as on it. Being pointwise, it is grid-agnostic. (The name is
+historical: it once supplied only the tangential pair at r = 1.)
+
+```
+B_r = −∂ψ/∂r     B_θ = −(1/r)∂ψ/∂θ     B_φ = −(1/(r sin θ))∂ψ/∂φ
+```
+
+For a degree-l harmonic ψ = Y_l/r^(l+1) every component picks up the *same*
+factor r^−(l+2), so each case below is its r = 1 expression divided by r³
+(l = 1) or r⁶ (l = 4):
+
+| `boundary_conditions` | B_r (r = 1) | B_θ (r = 1) | B_φ (r = 1) |
+|---|---|---|---|
+| `dipole` | 2 cos θ | sin θ | 0 |
+| `tilted_dipole` | 2(sin α sin θ cos φ + cos α cos θ) | cos α sin θ − sin α cos θ cos φ | sin α sin φ |
+| `y43` | 5 cos θ sin³θ cos 3φ | sin²θ (sin²θ − 3cos²θ) cos 3φ | 3 cos θ sin²θ sin 3φ |
+
+(α = 45°. The B_r column matches `boundary_conds`, which is what makes the
+shell-0 check above meaningful.) `shifted_dipole` is not a single harmonic about
+the origin, so no radial scaling applies: it is evaluated from the physical
+target coordinates as B·e = 3z(Δ·e)/D⁵ − ẑ·e/D³ with Δ = x − r₀, D = |Δ|, and e
+each of r̂, θ̂, φ̂ at the target. Any other value throws (only the four above are
+supported).
 
 ### Example namelists
 
@@ -679,7 +764,7 @@ cmake --build build
 │   │       ├── magnetogram_interp_module.hpp# FITS magnetogram remap
 │   │       ├── potential_module.hpp         # boundary integral solver
 │   │       ├── exact_potential_module.hpp   # analytic potential (ground truth)
-│   │       ├── tangential_field_module.hpp  # tangential field by finite differences
+│   │       ├── b_field_module.hpp           # B from the differentiated kernel
 │   │       ├── fieldline_module.hpp         # RK4 field-line tracer
 │   │       └── output_module.hpp            # CSV writer
 │   ├── io_utils.cpp
@@ -693,7 +778,7 @@ cmake --build build
 │       ├── magnetogram_interp_module.cpp
 │       ├── potential_module.cpp
 │       ├── exact_potential_module.cpp
-│       ├── tangential_field_module.cpp
+│       ├── b_field_module.cpp
 │       ├── fieldline_module.cpp
 │       └── output_module.cpp
 ├── executables/

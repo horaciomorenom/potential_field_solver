@@ -70,14 +70,25 @@ struct SimState {
   // potential is 3-D: length n_radial * n_surface, indexed via
   // idx3(k, i, n_surface) from grid3d.hpp. Shell 0 occupies the first
   // n_surface entries, so surface-only consumers read it unchanged.
-  // grad_r / grad_theta / grad_phi remain surface quantities (length
-  // n_surface) -- 3-D field components are not yet computed.
+  // grad_r / grad_theta / grad_phi are surface quantities (length n_surface).
   std::vector<double> potential; // scalar potential phi
   std::vector<double> grad_r;    // radial component of grad(phi)
   std::vector<double>
       grad_phi; // azimuthal component of grad(phi)  (longitude direction)
   std::vector<double>
       grad_theta; // polar component of grad(phi)      (co-latitude direction)
+
+  // Magnetic field B = -grad(psi) evaluated directly from the differentiated
+  // kernel by the b_field module (and analytically by exact_tangential_field).
+  // 3-D: length n_radial * n_surface, indexed via idx3 exactly like potential.
+  //
+  // Deliberately separate from grad_r: that one is the INPUT boundary data the
+  // integral sums over, and overwriting it would destroy the sources mid-solve
+  // and break fieldline_trace downstream. On shell 0 the two should agree to
+  // quadrature accuracy -- a useful check rather than a redundancy.
+  std::vector<double> b_r;     // radial component of B
+  std::vector<double> b_theta; // polar component of B     (co-latitude)
+  std::vector<double> b_phi;   // azimuthal component of B (longitude)
 
   // Metadata set by each module
   int point_count = 0; // number of surface points (== n_surface)

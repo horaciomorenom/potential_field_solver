@@ -187,5 +187,6 @@ python plot/plot_convergence_3d.py outputs/convergence_data_3d --save plots/conv
 python plot/plot_convergence_3d.py outputs/convergence_data_3d_gl --save plots/convergence_3d_gl.png
 ```
 
-On `gauss_legendre` the driver automatically drops `tangential_field` from the
-pipeline, since its finite differences assume rows equispaced in θ.
+`gauss_legendre` needs no special casing: `b_field` differentiates the kernel
+analytically, so it makes no assumption about row spacing. (The driver used to
+strip the old finite-difference module from the pipeline on that grid.)

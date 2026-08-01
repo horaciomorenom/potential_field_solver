@@ -4,7 +4,7 @@
 point_count 162
 grid_type uniform
 boundary_conditions dipole
-modules latlon_grid boundary_conds potential tangential_field output
+modules latlon_grid boundary_conds potential b_field output
 write_output true
 output_file outputs/tests/test_analytical_zero.csv
 

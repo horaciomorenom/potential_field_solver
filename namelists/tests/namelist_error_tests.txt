@@ -1,17 +1,26 @@
-# Error handling tests for tangential field module
+# Expected-throw cases. Repeated keys are not merged coherently by the parser,
+# so run these one at a time by deleting the other block -- this file is
+# documentation of what should fail, not a runnable suite.
 
-# Test 1: Invalid grid type (should reject)
+# Test 1: invalid grid type (rejected by latlon_grid)
 point_count 162
 grid_type invalid_grid_type
 boundary_conditions dipole
-modules latlon_grid boundary_conds potential tangential_field output
+modules latlon_grid boundary_conds potential b_field output
 write_output true
 output_file outputs/tests/test_error_invalid_grid.csv
 
-# Test 2: Icosahedral grid usage (should be rejected by tangential field module)
+# Test 2: b_field with no grid at all -- it needs the surface sources it sums
+# over, and throws rather than reading an empty state.
+#
+# Note there is NO grid-type error case any more: b_field differentiates the
+# kernel analytically and is grid-agnostic, so unlike the finite-difference
+# module it replaced it accepts icosahedral and gauss_legendre alike. Nor does
+# omitting boundary_conds throw: the grid modules pre-size grad_r with zeros, so
+# that pipeline runs and simply returns B = 0.
 point_count 162
-grid_type icosahedral 
+grid_type icosahedral
 boundary_conditions dipole
-modules icos_grid boundary_conds potential tangential_field output
-write_output true
-output_file outputs/tests/test_error_icos_grid.csv
+modules b_field output
+write_output false
+output_file outputs/tests/test_error_no_grid.csv

@@ -12,7 +12,7 @@ tolerance 1e-6
 max_iterations 1000
 
 # Pipeline modules to run (in order)
-modules latlon_grid boundary_conds potential tangential_field output
+modules latlon_grid boundary_conds potential b_field output
 
 # Output
 write_output true

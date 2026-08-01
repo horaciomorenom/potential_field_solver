@@ -92,9 +92,9 @@ Minimum C++ for Kokkos 4.x is C++17 — already required by this project.
     term win is a fast summation method (tree/FMM, cf. the `fast-sphere-sums`
     subproject) rather than parallelism alone — but the dense kernel ports to
     Kokkos cleanly as a first step.
-- **Icosahedral adjacency / tangential-field computation:** pure **gather** —
+- **Icosahedral adjacency:** pure **gather** —
   each vertex `i` reads its neighbors (`state.neighbors[i]`), accumulates into
-  local scalars, and writes only its own `grad_theta[i]` / `grad_phi[i]`. No
+  local scalars, and writes only its own entries. No
   scatter into neighbors, so **no atomics needed** — a straight
   `Kokkos::parallel_for` over `i`. The only thing to fix is the data structure:
   `state.neighbors` is currently a nested/ragged container; convert it to a

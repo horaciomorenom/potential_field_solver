@@ -1,4 +1,4 @@
-# Tangential field computation on the icosahedral grid via least-squares gradient
+# Magnetic field computation on the icosahedral grid via the differentiated kernel
 icos_levels 3
 grid_type icosahedral
 
@@ -7,8 +7,8 @@ boundary_conditions dipole
 tolerance 1e-6
 max_iterations 1000
 
-# tangential_field now supports icosahedral grids (least-squares gradient fit)
-modules icos_grid boundary_conds potential tangential_field output
+# b_field is grid-agnostic: no adjacency list or row spacing assumptions.
+modules icos_grid boundary_conds potential b_field output
 
 write_output true
 output_file outputs/tests/test_icos.csv

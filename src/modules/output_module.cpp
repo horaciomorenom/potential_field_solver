@@ -13,8 +13,17 @@
 // unchanged. Coordinates and areas are the physical ones at radius r:
 // x -> r*x, area -> r^2*area.
 //
-// grad_r / grad_theta / grad_phi are surface quantities; 3-D field components
-// are not computed yet, so they are written only on shell 0 and zero above it.
+// The grad_r / grad_phi / grad_theta COLUMNS carry the magnetic field
+// components. Their source depends on what ran:
+//
+//   * with b_field (or exact_tangential_field), state.b_* holds B on every
+//     shell and is written as-is -- shell 0 included, where b_r is the
+//     computed B_r rather than the prescribed boundary data;
+//   * otherwise they fall back to the surface-only state.grad_*, which exist
+//     on shell 0 only and are written as zero above it.
+//
+// The column NAMES are unchanged either way, so no plotting script needs to
+// know which path produced the file.
 static void write_shell(const std::string &path, const SimState &state, int k) {
   std::ofstream f(path);
   if (!f.is_open())
@@ -31,15 +40,30 @@ static void write_shell(const std::string &path, const SimState &state, int k) {
   // and convergence studies bottomed out on print quantisation rather than on
   // the solver's real error.
   f << std::scientific << std::setprecision(std::numeric_limits<double>::max_digits10);
+  // The potential vector is empty when the pipeline skips the `potential`
+  // module -- which b_field makes possible, since it needs only the surface
+  // sources. Guard it like the field arrays rather than indexing into nothing.
+  const bool have_psi = !state.potential.empty();
+
   f << "x,y,z,area,potential,grad_r,grad_phi,grad_theta\n";
   for (int i = 0; i < N; ++i) {
+    const int t = idx3(k, i, N);
     f << r * state.x[i] << "," << r * state.y[i] << ","
       << (state.z.empty() ? 0.0 : r * state.z[i]) << ","
       << (state.areas.empty() ? 0.0 : r2 * state.areas[i]) << ","
-      << state.potential[idx3(k, i, N)] << ","
-      << (surface && !state.grad_r.empty() ? state.grad_r[i] : 0.0) << ","
-      << (surface && !state.grad_phi.empty() ? state.grad_phi[i] : 0.0) << ","
-      << (surface && !state.grad_theta.empty() ? state.grad_theta[i] : 0.0)
+      << (have_psi ? state.potential[t] : 0.0) << ","
+      << (!state.b_r.empty()
+              ? state.b_r[t]
+              : (surface && !state.grad_r.empty() ? state.grad_r[i] : 0.0))
+      << ","
+      << (!state.b_phi.empty()
+              ? state.b_phi[t]
+              : (surface && !state.grad_phi.empty() ? state.grad_phi[i] : 0.0))
+      << ","
+      << (!state.b_theta.empty() ? state.b_theta[t]
+                                 : (surface && !state.grad_theta.empty()
+                                        ? state.grad_theta[i]
+                                        : 0.0))
       << "\n";
   }
 }

@@ -13,10 +13,10 @@ grid_type gauss_legendre   # uniform | uniform_cos_theta | gauss_legendre | icos
 # Boundary conditions: dipole, tilted_dipole, shifted_dipole, y43
 boundary_conditions y43
 
-# Pipeline. Note: tangential_field is NOT included -- its finite differences
-# assume rows equispaced in theta, which Gauss-Legendre nodes are not, and it
-# rejects this grid. Use exact_tangential_field, or differentiate the kernel.
-modules latlon_grid boundary_conds potential output
+# Pipeline. b_field differentiates the kernel analytically, so it has no row
+# spacing assumption and runs on Gauss-Legendre nodes -- unlike the finite
+# difference module it replaced, which had to be excluded from this grid.
+modules latlon_grid boundary_conds potential b_field output
 
 # Output
 write_output true

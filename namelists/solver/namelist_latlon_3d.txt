@@ -20,8 +20,8 @@ radial_grid_type uniform
 boundary_conditions y43
 
 # Pipeline: surface grid -> radial shells -> set grad_r -> boundary integral
-#           -> surface tangential field (shell 0 only) -> write
-modules latlon_grid radial_grid boundary_conds potential tangential_field output
+#           -> B on every shell from the differentiated kernel -> write
+modules latlon_grid radial_grid boundary_conds potential b_field output
 
 # Output: one CSV per shell, results_latlon_3d_r000.csv ... _r007.csv,
 # plus the manifest results_latlon_3d_shells.txt

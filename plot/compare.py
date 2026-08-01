@@ -50,9 +50,9 @@ def tangential_deviation_stats(exact: GridData, computed: GridData) -> dict:
     Error norms for the tangential field (grad_theta, grad_phi).
 
     The exact reference is produced by the ``exact_tangential_field`` module,
-    which uses the same metric-free convention as the finite-difference
-    ``tangential_field`` module (grad_theta = d(psi)/d(theta),
-    grad_phi = d(psi)/d(phi)). Both must therefore be compared component-wise.
+    which uses the same convention as the ``b_field`` module that computes them
+    (grad_theta = B_theta, grad_phi = B_phi, both including their metric
+    factors). They must therefore be compared component-wise.
 
     Returns a dict with:
       grad_theta : per-component stats dict (l_inf / l2 / mean)

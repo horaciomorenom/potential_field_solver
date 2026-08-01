@@ -5,7 +5,7 @@
 point_count 82
 grid_type uniform
 boundary_conditions dipole
-modules latlon_grid boundary_conds potential tangential_field output
+modules latlon_grid boundary_conds potential b_field output
 write_output true
 output_file outputs/tests/test1_small_dipole.csv
 
@@ -13,7 +13,7 @@ output_file outputs/tests/test1_small_dipole.csv
 point_count 162
 grid_type uniform
 boundary_conditions dipole
-modules latlon_grid boundary_conds potential tangential_field output
+modules latlon_grid boundary_conds potential b_field output
 write_output true
 output_file outputs/tests/test2_medium_dipole.csv
 
@@ -21,7 +21,7 @@ output_file outputs/tests/test2_medium_dipole.csv
 point_count 324
 grid_type uniform
 boundary_conditions dipole
-modules latlon_grid boundary_conds potential tangential_field output
+modules latlon_grid boundary_conds potential b_field output
 write_output true
 output_file outputs/tests/test3_large_dipole.csv
 
@@ -29,7 +29,7 @@ output_file outputs/tests/test3_large_dipole.csv
 point_count 162
 grid_type uniform_cos_theta
 boundary_conditions dipole
-modules latlon_grid boundary_conds potential tangential_field output
+modules latlon_grid boundary_conds potential b_field output
 write_output true
 output_file outputs/tests/test4_cos_theta_dipole.csv
 
@@ -37,7 +37,7 @@ output_file outputs/tests/test4_cos_theta_dipole.csv
 point_count 162
 grid_type uniform
 boundary_conditions tilted_dipole
-modules latlon_grid boundary_conds potential tangential_field output
+modules latlon_grid boundary_conds potential b_field output
 write_output true
 output_file outputs/tests/test5_tilted_dipole.csv
 
@@ -45,6 +45,6 @@ output_file outputs/tests/test5_tilted_dipole.csv
 point_count 162
 grid_type uniform
 boundary_conditions shifted_dipole
-modules latlon_grid boundary_conds potential tangential_field output
+modules latlon_grid boundary_conds potential b_field output
 write_output true
 output_file outputs/tests/test6_shifted_dipole.csv
