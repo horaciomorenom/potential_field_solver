@@ -29,6 +29,7 @@ void MagnetogramModule::execute(const RunConfig &cfg, SimState &state) {
   // Build uniform_cos_theta grid (same math as LatLonGridModule)
   const int N = Ntheta * Nphi;
   state.point_count = N;
+  state.n_surface = N;
   state.x.resize(N);
   state.y.resize(N);
   state.z.resize(N);
