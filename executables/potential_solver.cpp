@@ -3,6 +3,7 @@
 #include "modules/boundary_conds_module.hpp"
 #include "modules/exact_potential_module.hpp"
 #include "modules/exact_tangential_field_module.hpp"
+#include "modules/fieldline_module.hpp"
 #include "modules/icos_grid_module.hpp"
 #include "modules/latlon_grid_module.hpp"
 #include "modules/magnetogram_interp_module.hpp"
@@ -50,6 +51,7 @@ static ModuleFactory make_factory() {
        [] { return std::make_unique<TangentialFieldModule>(); }},
       {"exact_tangential_field",
        [] { return std::make_unique<ExactTangentialFieldModule>(); }},
+      {"fieldline_trace", [] { return std::make_unique<FieldlineModule>(); }},
       // {"my_module", [] { return std::make_unique<MyModule>(); }},
   };
 }

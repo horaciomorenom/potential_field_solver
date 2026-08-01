@@ -39,6 +39,11 @@ python plot/plot_field.py outputs/exact/exact_5.csv --field potential --view 2d 
 
 # save to file instead of opening a window
 python plot/plot_field.py outputs/solver/results.csv --field potential --view 2d --save fig
+
+# magnetic field lines from the fieldline_trace module (colour: status | bmag | line)
+python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv
+python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv \
+       --surface outputs/solver/results_cr2077_surface.csv --color bmag
 ```
 
 `--save` chooses the format from the file extension. **Omit the extension** to

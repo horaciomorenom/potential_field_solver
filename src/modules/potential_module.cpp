@@ -1,63 +1,10 @@
 #include "modules/potential_module.hpp"
+#include "greens.hpp"
 #include "grid3d.hpp"
 #include <cmath>
 
-// ---------------------------------------------------------------------------
-// Green's function kernel G(x', x) for the exterior spherical boundary
-// integral, with the SOURCE ON THE UNIT SPHERE (|x'| = 1) and the target at an
-// arbitrary radius r_t >= 1.
-//
-// Expanding the exterior Neumann Green's function in Legendre polynomials,
-//
-//   G = sum_l (2l+1)/(l+1) * P_l(cos gamma) / r_t^(l+1)
-//
-// and splitting (2l+1)/(l+1) = 2 - 1/(l+1) gives the closed form
-//
-//   G = 2/R - ln(1 + R - r_t*cos gamma) + ln(r_t*(1 - cos gamma))
-//
-// with R = |x - x'| and gamma the angle between x and x'. The 2/R piece comes
-// from the generating function sum_l P_l t^l = 1/sqrt(1-2ut+t^2) at t = 1/r_t;
-// the logarithm from its integral over t. (The r_t inside the second logarithm
-// used to be written r_s; the two coincide on the surface, which is why the
-// surface-only solver was correct, but off-surface the r_s form is short by
-// ln(r_t).)
-//
-// That two-logarithm form is NOT usable off the surface: at cos gamma = 1 --
-// a target sitting directly above a source point, which happens for every
-// target on every shell -- both logarithms diverge and their finite difference
-// evaluates to inf - inf = NaN.
-//
-// Substituting s = 1 - cos gamma and rationalising removes the cancellation
-// entirely. With R^2 = (r_t-1)^2 + 2*r_t*s,
-//
-//   1 + R - r_t*cos gamma = R - (r_t-1) + r_t*s = r_t*s * [2/(R+r_t-1) + 1]
-//
-// so the ratio inside the logarithm collapses to a form with no singular
-// factors at all:
-//
-//   G = 2/R + ln( (R + r_t - 1) / (R + r_t + 1) )
-//
-// This is algebraically identical to the expression above (verified against a
-// direct Legendre summation), is finite and well conditioned for every
-// cos gamma including 1, and needs neither the dot product nor cos gamma. The
-// only remaining singularity is the genuine one at R = 0, r_t = 1, i.e. a
-// source coincident with a surface target. That term is never evaluated: see
-// the singularity-subtraction note below, where it drops out exactly.
-//
-// The body is pure arithmetic (no I/O, no exceptions, no std:: containers) so
-// it can be tagged KOKKOS_INLINE_FUNCTION as-is during the Kokkos port. A
-// source-surface (PFSS) kernel would be swapped in behind this same signature.
-// ---------------------------------------------------------------------------
-static double green_function(double xs, double ys, double zs, double xt,
-                             double yt, double zt) {
-  const double R = std::sqrt((xs - xt) * (xs - xt) + (ys - yt) * (ys - yt) +
-                             (zs - zt) * (zs - zt));
-
-  // Target radius; the source is on the unit sphere by construction.
-  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
-
-  return (2 / R) + std::log((R + rt - 1) / (R + rt + 1));
-}
+// The Green's function kernel and its derivation live in greens.hpp, shared
+// with the field-line tracer.
 
 // ---------------------------------------------------------------------------
 // Singularity subtraction (near field only)
@@ -104,9 +51,9 @@ static double green_function(double xs, double ys, double zs, double xt,
 //   plain       4.4e-3    3.1e-4    2.9e-5    3.0e-6
 //   subtracted  2.0e-4    2.2e-4    2.2e-4    2.2e-4
 //
-// so subtraction wins by ~20x below h and loses by ~10x above it.
+// so subtraction wins by ~20x below h and loses by ~10x above it. The band
+// criterion itself (use_subtraction) lives in greens.hpp.
 // ---------------------------------------------------------------------------
-static bool use_subtraction(double rt, double h) { return (rt - 1.0) < h; }
 
 // ---------------------------------------------------------------------------
 // Evaluate the boundary integral at every target point of the 3-D grid:

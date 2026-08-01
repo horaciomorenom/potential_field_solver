@@ -24,6 +24,20 @@ struct RunConfig {
   double r_max = 1.0;                     // outermost radius (r_min is 1)
   std::string radial_grid_type = "uniform"; // reserved: uniform_log, ...
 
+  // Field-line tracing (fieldline_trace module). Lengths marked "0 = auto"
+  // are derived at run time from the mean surface spacing h = sqrt(4*pi/N):
+  // r_seed -> 1 + h, step -> 0.25*h, r_end -> 1 + 0.5*h.
+  std::string fieldline_seed_mode = "grid"; // grid | flux
+  int fieldline_n_theta = 8;    // grid mode: seed rows in colatitude
+  int fieldline_n_phi = 16;     // grid mode: seed columns in longitude
+  int fieldline_n_seeds = 128;  // flux mode: strongest-|B_r| surface points
+  double fieldline_r_seed = 0.0;  // seed radius (0 = auto)
+  double fieldline_step = 0.0;    // RK4 arc-length step (0 = auto)
+  double fieldline_r_end = 0.0;   // footpoint termination radius (0 = auto)
+  double fieldline_r_max = 2.5;   // open-field escape radius
+  int fieldline_max_steps = 10000; // per direction, per line
+  std::string fieldline_output_file = "outputs/fieldlines.csv";
+
   std::vector<std::string> modules; // pipeline execution order
 };
 

@@ -54,6 +54,16 @@ Every run is controlled by a plain-text namelist. Lines starting with `#` are co
 | `remove_monopole` | bool | `true` | Subtract the area-weighted mean B_r after loading a magnetogram (the Green's function assumes zero net signed flux) |
 | `write_output` | bool | true | Write results CSV |
 | `output_file` | string | `results.csv` | Output file path |
+| `fieldline_seed_mode` | string | `grid` | Field-line seeding: `grid` (uniform θ×φ) \| `flux` (strongest-\|B_r\| surface points) |
+| `fieldline_n_theta` | int | 8 | `grid` mode: seed rows in colatitude |
+| `fieldline_n_phi` | int | 16 | `grid` mode: seed columns in longitude |
+| `fieldline_n_seeds` | int | 128 | `flux` mode: number of seeds |
+| `fieldline_r_seed` | double | 0 (auto) | Seed radius; auto = 1 + h with h = √(4π/N) |
+| `fieldline_step` | double | 0 (auto) | RK4 arc-length step; auto = 0.25 h |
+| `fieldline_r_end` | double | 0 (auto) | Footpoint termination radius; auto = 1 + 0.5 h |
+| `fieldline_r_max` | double | 2.5 | Escape radius — lines crossing it are `open` |
+| `fieldline_max_steps` | int | 10000 | Step budget per direction per line |
+| `fieldline_output_file` | string | `outputs/fieldlines.csv` | Field-line polyline CSV path |
 | `modules` | list | — | Pipeline stages, space-separated, in execution order |
 
 > Note: keys that are not recognised by the parser (e.g. `integration_method`,
@@ -176,6 +186,7 @@ the flat buffer with a rank-2 `View` whose layout is deliberately unspecified
 | `tangential_field` | `TangentialFieldModule` | Computes the tangential field components `grad_phi` `grad_theta` from `potential` by finite differences (`uniform`, `uniform_cos_theta`, `icosahedral`; **rejects `gauss_legendre`**) |
 | `exact_tangential_field` | `ExactTangentialFieldModule` | Sets `grad_phi` `grad_theta` from analytic derivatives of the potential (ground-truth reference; any grid) |
 | `output` | `OutputModule` | Writes all fields to CSV |
+| `fieldline_trace` | `FieldlineModule` | Traces magnetic field lines of B = −∇Ψ by RK4 through the boundary integral's target gradient; writes its own polyline CSV (see below) |
 
 ### Boundary conditions (`boundary_conditions` key)
 
@@ -480,6 +491,66 @@ modules magnetogram potential output
 output_file outputs/solver/results_magnetogram.csv
 ```
 
+```
+# Field-line tracing (namelists/solver/namelist_magnetogram_fieldlines.txt)
+# No potential solve needed: the tracer only uses the surface grad_r data.
+magnetogram_file initial_data/cr2077.gz
+modules magnetogram fieldline_trace output
+fieldline_seed_mode flux
+fieldline_n_seeds 128
+fieldline_output_file outputs/solver/fieldlines_cr2077.csv
+output_file outputs/solver/results_cr2077_surface.csv
+```
+
+---
+
+## Field-line tracing (`fieldline_trace` module)
+
+Traces magnetic field lines of **B = −∇Ψ** through the exterior r > 1. Instead
+of interpolating a precomputed 3-D field, it evaluates B at arbitrary points by
+differentiating the boundary integral with respect to the target
+(`green_function_gradient` in `src/include/greens.hpp`):
+
+```
+B(x) = −1/(4π) Σ_j grad_r[j] ∇_t G(x_j, x) areas[j]
+```
+
+so the only state it needs is the surface sources `x y z areas grad_r` — it
+runs directly after a grid + boundary-data module, with no `potential` solve.
+In the near band r − 1 < h the same locally-constant-density singularity
+subtraction as the potential solve is applied, using the exact vector moment
+∫ ∇_t G dS = −(4π/r³) x anchored at the nearest source point.
+
+Lines follow dx/ds = ±B/|B| (fixed-step RK4, arc-length parametrised), traced
+in both directions from each seed and concatenated so s = 0 at the seed. A
+direction stops at a footpoint (r < `fieldline_r_end`), on escape
+(r > `fieldline_r_max`), on the step budget, or at a null (|B| ≈ 0); the line
+status is `closed` (two footpoints), `open`, `truncated`, or `null`. Tracing
+is OpenMP-parallel over lines. Each RK4 stage is one O(N) source sum, so cost
+scales with N × steps × seeds — keep seed counts modest on magnetogram grids.
+
+Output is its own CSV (`fieldline_output_file`) with one row per polyline
+vertex,
+
+```
+line_id, s, x, y, z, bx, by, bz
+```
+
+plus a manifest `<stem>_lines.txt` with `line_id status n_points seed_x seed_y
+seed_z` per line. Plot with:
+
+```bash
+python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv \
+       --surface outputs/solver/results_cr2077_surface.csv
+```
+
+Validation (dipole boundary data, `namelists/solver/namelist_fieldlines_dipole.txt`):
+traced lines conserve the exact-dipole invariant L = r/sin²θ to ~1e-2 at
+N = 800 falling second order to ~7e-4 at N = 51200, φ drift is machine zero,
+and pointwise B matches the exact dipole with median relative error 4e-5 at
+N = 51200 (also second order). The error maximum sits at the near-band edge
+r − 1 ≈ h, mirroring the scalar solver's measured crossover.
+
 ---
 
 ## Output CSV
@@ -595,6 +666,7 @@ cmake --build build
 ├── src/
 │   ├── include/                     # all headers
 │   │   ├── structs.hpp              # RunConfig, SimState
+│   │   ├── greens.hpp               # Green's function kernel + target gradient (header-only)
 │   │   ├── io_utils.hpp             # namelist parser interface
 │   │   ├── sphere_utils.hpp         # project_to_sphere, sphere_tri_area
 │   │   ├── fits_utils.hpp           # gzipped-FITS reader (FitsImage, read_fits_gz)
@@ -608,6 +680,7 @@ cmake --build build
 │   │       ├── potential_module.hpp         # boundary integral solver
 │   │       ├── exact_potential_module.hpp   # analytic potential (ground truth)
 │   │       ├── tangential_field_module.hpp  # tangential field by finite differences
+│   │       ├── fieldline_module.hpp         # RK4 field-line tracer
 │   │       └── output_module.hpp            # CSV writer
 │   ├── io_utils.cpp
 │   ├── sphere_utils.cpp
@@ -621,6 +694,7 @@ cmake --build build
 │       ├── potential_module.cpp
 │       ├── exact_potential_module.cpp
 │       ├── tangential_field_module.cpp
+│       ├── fieldline_module.cpp
 │       └── output_module.cpp
 ├── executables/
 │   ├── CMakeLists.txt

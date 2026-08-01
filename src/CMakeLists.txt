@@ -12,6 +12,7 @@ add_library(PotentialFieldSolver
     modules/magnetogram_interp_module.cpp
     modules/tangential_field_module.cpp
     modules/exact_tangential_field_module.cpp
+    modules/fieldline_module.cpp
     fits_utils.cpp
     # Add new module .cpp files here
 )

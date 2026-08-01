@@ -49,6 +49,26 @@ RunConfig read_namelist(const std::string &filename) {
       ss >> cfg.r_max;
     } else if (key == "radial_grid_type") {
       ss >> cfg.radial_grid_type;
+    } else if (key == "fieldline_seed_mode") {
+      ss >> cfg.fieldline_seed_mode;
+    } else if (key == "fieldline_n_theta") {
+      ss >> cfg.fieldline_n_theta;
+    } else if (key == "fieldline_n_phi") {
+      ss >> cfg.fieldline_n_phi;
+    } else if (key == "fieldline_n_seeds") {
+      ss >> cfg.fieldline_n_seeds;
+    } else if (key == "fieldline_r_seed") {
+      ss >> cfg.fieldline_r_seed;
+    } else if (key == "fieldline_step") {
+      ss >> cfg.fieldline_step;
+    } else if (key == "fieldline_r_end") {
+      ss >> cfg.fieldline_r_end;
+    } else if (key == "fieldline_r_max") {
+      ss >> cfg.fieldline_r_max;
+    } else if (key == "fieldline_max_steps") {
+      ss >> cfg.fieldline_max_steps;
+    } else if (key == "fieldline_output_file") {
+      ss >> cfg.fieldline_output_file;
     } else if (key == "modules") {
       std::string mod;
       while (ss >> mod)
