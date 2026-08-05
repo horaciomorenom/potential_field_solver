@@ -515,6 +515,23 @@ resolutions rather than converging, for the reason above. Its slow drift from
 summands, not discretisation error. Every shell above it falls superalgebraically
 and reaches roundoff by N ≈ 51200, sooner the farther out it sits.
 
+`plots/convergence_3d_btan_offsurface.png` is the companion for the tangential
+pair, with the surface dropped (`--exclude-surface`) so the off-surface decay
+sets the scale instead of the O(h) surface value:
+
+```bash
+python plot/plot_convergence_3d.py outputs/convergence_data_3d \
+       --field tangential --exclude-surface \
+       --save plots/convergence_3d_btan_offsurface.png
+```
+
+Measured effective order in h between consecutive resolutions, per shell: it
+climbs (2.5 → 6.5 → 13 → 18 at r = 1.21) as the smooth-kernel regime takes hold,
+then settles onto a clean algebraic tail of ~8.0 in h, i.e. ~N⁻⁴, on **every**
+shell before roundoff truncates it. The steep early climb is the spectral part;
+the 8.0 tail is a fixed algebraic floor whose mechanism has not been chased
+(most likely the θ quadrature rather than the kernel).
+
 **On the surface itself the tangential components are only first order**, which
 is the classical rate for a Cauchy principal-value integral under punctured
 quadrature with constant-density subtraction. Against the finite-difference

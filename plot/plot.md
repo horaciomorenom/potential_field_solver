@@ -45,6 +45,10 @@ python plot/plot_convergence_3d.py outputs/convergence_data_3d --field grad_r
 python plot/plot_convergence_3d.py outputs/convergence_data_3d --field grad_r \
        --save plots/convergence_3d_br.png
 
+# tangential pair, surface shell dropped so the off-surface decay sets the scale
+python plot/plot_convergence_3d.py outputs/convergence_data_3d \
+       --field tangential --exclude-surface
+
 # magnetic field lines from the fieldline_trace module (colour: status | bmag | line)
 python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv
 python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv \

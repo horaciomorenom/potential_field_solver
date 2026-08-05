@@ -24,6 +24,12 @@ FIELDS = {
     "grad_theta": {"symbol": r"$B_\theta$", "sym": r"B_\theta", "signed": True},
     "grad_phi":   {"symbol": r"$B_\phi$",   "sym": r"B_\phi",   "signed": True},
     "area":       {"symbol": "area",        "sym": "area",      "signed": False},
+    # Not a CSV column: the combined tangential pair, measured as the magnitude
+    # of the deviation vector sqrt(dB_theta^2 + dB_phi^2). Map plots dispatch
+    # it to the two-panel path before ever asking for a colour scale, so
+    # 'signed' only matters if some future single-panel view uses it.
+    "tangential": {"symbol": r"$B_\mathrm{tan}$", "sym": r"B_\mathrm{tan}",
+                   "title": r"tangential field $B_\mathrm{tan}$", "signed": True},
 }
 
 # The tangential magnetic-field components (B = -grad(psi); grad_theta /

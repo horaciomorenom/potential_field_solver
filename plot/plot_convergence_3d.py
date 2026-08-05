@@ -121,6 +121,13 @@ def main():
                    help="Field to measure (default: potential)")
     p.add_argument("--metric", default="l2", choices=["l2", "l_inf"],
                    help="Error norm to plot (default: l2)")
+    p.add_argument("--exclude-surface", action="store_true",
+                   help="Drop the r = 1 shell. The surface is the singular "
+                        "case and its behaviour differs qualitatively from "
+                        "the smooth shells above it (for B_r it does not "
+                        "converge at all -- it is exact at every resolution), "
+                        "so plotting it alongside them compresses the scale "
+                        "and mixes two stories")
     add_save_arg(p)
     args = p.parse_args()
 
@@ -131,6 +138,11 @@ def main():
     bc = BC_LABELS.get(info.get("boundary_conditions", ""),
                        info.get("boundary_conditions", ""))
     shells = collect(args.data_dir, field=args.field)
+    if args.exclude_surface:
+        shells = [sh for sh in shells if sh["r"] > 1.0 + 1e-9]
+        if not shells:
+            raise SystemExit("--exclude-surface left no shells to plot: this "
+                             "run has only the r = 1 surface.")
     metric = args.metric
     sym = field_symbol(args.field)
 
@@ -165,7 +177,7 @@ def main():
     surf = shells[0]
     ns0 = np.array([r["n"] for r in surf["results"]], dtype=float)
     err0 = np.array([r[metric] for r in surf["results"]], dtype=float)
-    if ns0.size and err0.max() > 1e-12:
+    if not args.exclude_surface and ns0.size and err0.max() > 1e-12:
         add_reference_slope(ax_n, ns0, err0[0], -0.5, label=r"$O(N^{-1/2})$")
 
     _roundoff_guide(ax_n, shells, metric)
@@ -209,6 +221,8 @@ def main():
     ax_r.grid(True, which="both", linewidth=0.4, alpha=0.5)
 
     bits = [b for b in (bc, grid) if b]
+    if args.exclude_surface:
+        bits.append("off-surface shells only")
     fig.suptitle(f"3-D convergence of {sym}"
                  + (f" — {', '.join(bits)}" if bits else ""))
     fig.tight_layout()
