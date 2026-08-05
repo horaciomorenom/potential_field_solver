@@ -499,6 +499,22 @@ relative error is 1.6e-4 at 2h, 1.6e-6 at 3h and 2.0e-8 at 4h, with a local
 bump at exactly (r−1)/h = 1 where the subtraction band ends, mirroring the
 scalar solver's measured crossover.
 
+`plots/convergence_3d_br.png` shows this for B_r across the full ladder
+(N = 50 … 102152, 8 shells):
+
+```bash
+./run_convergence_3d.sh 12 outputs/convergence_data_3d uniform
+python plot/plot_convergence_3d.py outputs/convergence_data_3d \
+       --field grad_r --save plots/convergence_3d_br.png
+```
+
+The surface shell is drawn separately (black, dashed) because it is the only
+qualitatively different case: it sits flat on the double-precision floor at all
+resolutions rather than converging, for the reason above. Its slow drift from
+3.5e-16 at N = 50 to 3.7e-15 at N = 102152 is roundoff accumulating over more
+summands, not discretisation error. Every shell above it falls superalgebraically
+and reaches roundoff by N ≈ 51200, sooner the farther out it sits.
+
 **On the surface itself the tangential components are only first order**, which
 is the classical rate for a Cauchy principal-value integral under punctured
 quadrature with constant-density subtraction. Against the finite-difference

@@ -17,7 +17,7 @@ radial_grid_type uniform
 boundary_conditions y43
 
 # Pipeline: surface grid -> radial shells -> set grad_r -> exact psi on every
-#           shell -> exact surface tangential field (shell 0) -> write
+#           shell -> exact B on every shell -> write
 modules latlon_grid radial_grid boundary_conds exact_potential exact_tangential_field output
 
 # Output

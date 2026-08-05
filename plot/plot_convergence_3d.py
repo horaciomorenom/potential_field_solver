@@ -41,17 +41,40 @@ import os
 import sys
 
 import numpy as np
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from plot.compare import convergence_data
-from plot.metadata import read_run_info, GRID_LABELS_SHORT, BC_LABELS
+from plot.metadata import (read_run_info, field_symbol, GRID_LABELS_SHORT,
+                           BC_LABELS)
 from plot.style import apply_style, figsize, WIDTH_2COL, add_reference_slope
 from plot.cli import add_save_arg, finish
 
 
 METRIC_LABEL = {"l_inf": r"$L_\infty$", "l2": r"$L_2$"}
+
+
+def _roundoff_guide(ax, shells, metric):
+    """Mark the double-precision floor when any curve has actually reached it.
+
+    Several shells bottom out at ~1e-16 -- that is roundoff in the summation,
+    not a solver error and not print quantisation (the CSVs carry full
+    max_digits10 precision). Without the line a reader cannot tell a converged
+    curve from a stalled one.
+    """
+    errs = [r[metric] for sh in shells for r in sh["results"] if r[metric] > 0]
+    if not errs or min(errs) > 1e-14:
+        return
+    ax.axhline(2e-16, color="0.55", linestyle=":", linewidth=0.8, zorder=1)
+    # Boxed: at this height the line runs through whichever curves have already
+    # bottomed out, and an unboxed label lands on top of them.
+    ax.annotate("double-precision roundoff", xy=(0.03, 2e-16),
+                xycoords=("axes fraction", "data"), fontsize=5.5,
+                color="0.35", va="top", zorder=6,
+                bbox=dict(boxstyle="round,pad=0.15", facecolor="white",
+                          edgecolor="none", alpha=0.75))
 
 
 def read_radii(data_dir: str) -> dict[int, float]:
@@ -89,7 +112,7 @@ def collect(data_dir: str, field: str = "potential") -> list[dict]:
 
 def main():
     p = argparse.ArgumentParser(
-        description="Plot convergence of the potential on the 3-D grid.")
+        description="Plot convergence of a field on the 3-D grid.")
     p.add_argument("data_dir",
                    help="Directory produced by run_convergence_3d.sh")
     p.add_argument("--field", default="potential",
@@ -109,38 +132,62 @@ def main():
                        info.get("boundary_conditions", ""))
     shells = collect(args.data_dir, field=args.field)
     metric = args.metric
+    sym = field_symbol(args.field)
 
     fig, (ax_n, ax_r) = plt.subplots(1, 2, figsize=figsize(WIDTH_2COL, 0.42))
 
     # ---- left panel: error vs surface resolution, one line per shell -------
+    #
+    # The surface shell is drawn in black rather than as the first step of the
+    # ramp: it is the singular case (target on the source surface) and the only
+    # one whose behaviour is qualitatively different, so it should not read as
+    # merely "the innermost shell". The ramp then spans the smooth shells only.
     cmap = plt.get_cmap("viridis")
-    n_shells = len(shells)
-    for i, sh in enumerate(shells):
+    off_surface = [sh for sh in shells if sh["r"] > 1.0 + 1e-9]
+    for sh in shells:
         ns = np.array([r["n"] for r in sh["results"]], dtype=float)
         err = np.array([r[metric] for r in sh["results"]], dtype=float)
-        colour = cmap(i / max(1, n_shells - 1))
-        ax_n.loglog(ns, err, "o-", color=colour, markersize=3.0,
-                    label=rf"$r={sh['r']:.3g}$")
+        if sh in off_surface:
+            i = off_surface.index(sh)
+            ax_n.loglog(ns, err, "o-", markersize=3.0,
+                        color=cmap(i / max(1, len(off_surface) - 1)),
+                        label=rf"$r={sh['r']:.3g}$")
+        else:
+            ax_n.loglog(ns, err, "s--", markersize=3.5, color="black",
+                        linewidth=1.1, zorder=5,
+                        label=rf"$r=1$ (surface)")
 
     # First-order guide anchored on the surface shell, the only one expected
-    # to follow an algebraic rate.
+    # to follow an algebraic rate -- and only when it converges at all. B_r on
+    # the surface is exact to roundoff (the radial part of grad_t G vanishes
+    # identically there), so a slope guide beside a flat machine-precision line
+    # would imply a rate that does not exist.
     surf = shells[0]
     ns0 = np.array([r["n"] for r in surf["results"]], dtype=float)
     err0 = np.array([r[metric] for r in surf["results"]], dtype=float)
-    if ns0.size:
+    if ns0.size and err0.max() > 1e-12:
         add_reference_slope(ax_n, ns0, err0[0], -0.5, label=r"$O(N^{-1/2})$")
 
+    _roundoff_guide(ax_n, shells, metric)
+
     ax_n.set_xlabel("surface grid points $N$")
-    ax_n.set_ylabel(f"{METRIC_LABEL[metric]} error in $\\Psi$")
+    ax_n.set_ylabel(f"{METRIC_LABEL[metric]} error in {sym}")
     ax_n.set_title("Convergence per shell")
     ax_n.grid(True, which="both", linewidth=0.4, alpha=0.5)
-    ax_n.legend(fontsize=5, ncol=2, framealpha=0.9)
+    # Upper right: the curves sweep top-left to bottom-right, leaving it clear.
+    ax_n.legend(fontsize=6, ncol=2, framealpha=0.9, loc="upper right")
 
     # ---- right panel: error vs radius at each resolution -------------------
+    # N is a magnitude, not an identity, and there are a dozen of them -- a
+    # colourbar carries that far better than a twelve-entry legend printed on
+    # top of the curves.
     steps = sorted({r["tag"] for sh in shells for r in sh["results"]},
                    key=lambda t: int(t) if t.isdigit() else t)
     cmap2 = plt.get_cmap("plasma")
-    for i, tag in enumerate(steps):
+    ns_all = [next(r["n"] for sh in shells for r in sh["results"]
+                   if r["tag"] == tag) for tag in steps]
+    norm = mpl.colors.LogNorm(vmin=min(ns_all), vmax=max(ns_all))
+    for tag, n in zip(steps, ns_all):
         rs, errs = [], []
         for sh in shells:
             hit = next((r for r in sh["results"] if r["tag"] == tag), None)
@@ -149,19 +196,20 @@ def main():
                 errs.append(hit[metric])
         if not rs:
             continue
-        n = next(r["n"] for sh in shells for r in sh["results"] if r["tag"] == tag)
-        ax_r.semilogy(rs, errs, "o-", markersize=3.0,
-                      color=cmap2(i / max(1, len(steps) - 1)),
-                      label=rf"$N={n}$")
+        ax_r.semilogy(rs, errs, "o-", markersize=3.0, color=cmap2(norm(n)))
+
+    cb = fig.colorbar(mpl.cm.ScalarMappable(norm=norm, cmap=cmap2), ax=ax_r,
+                      pad=0.02)
+    cb.set_label("surface grid points $N$")
 
     ax_r.set_xlabel("shell radius $r$")
-    ax_r.set_ylabel(f"{METRIC_LABEL[metric]} error in $\\Psi$")
+    ax_r.set_ylabel(f"{METRIC_LABEL[metric]} error in {sym}")
     ax_r.set_title("Error vs radius")
+    _roundoff_guide(ax_r, shells, metric)
     ax_r.grid(True, which="both", linewidth=0.4, alpha=0.5)
-    ax_r.legend(fontsize=5, ncol=2, framealpha=0.9)
 
     bits = [b for b in (bc, grid) if b]
-    fig.suptitle("3-D convergence of $\\Psi$"
+    fig.suptitle(f"3-D convergence of {sym}"
                  + (f" — {', '.join(bits)}" if bits else ""))
     fig.tight_layout()
 

@@ -40,6 +40,11 @@ python plot/plot_field.py outputs/exact/exact_5.csv --field potential --view 2d 
 # save to file instead of opening a window
 python plot/plot_field.py outputs/solver/results.csv --field potential --view 2d --save fig
 
+# convergence of B_r on the 3-D grid (one curve per shell; --field defaults to potential)
+python plot/plot_convergence_3d.py outputs/convergence_data_3d --field grad_r
+python plot/plot_convergence_3d.py outputs/convergence_data_3d --field grad_r \
+       --save plots/convergence_3d_br.png
+
 # magnetic field lines from the fieldline_trace module (colour: status | bmag | line)
 python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv
 python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv \
