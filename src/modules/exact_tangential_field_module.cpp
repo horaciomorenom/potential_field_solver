@@ -1,4 +1,5 @@
 #include "modules/exact_tangential_field_module.hpp"
+#include "greens.hpp"
 #include "grid3d.hpp"
 #include <cmath>
 #include <stdexcept>
@@ -41,25 +42,46 @@
 
 namespace {
 
-// Surface (r = 1) components of one point, later scaled by 1/r^(l+2).
+// Surface (r = 1) components of one point, later scaled by the radial factors
+// of a degree-l harmonic.
 struct Bsurf {
   double br, bt, bp;
 };
 
 // Fill every shell from a callable giving the r = 1 components at a surface
-// point, applying the 1/r^(l+2) factor of a degree-l harmonic.
+// point, applying the radial scaling of a degree-l harmonic.
+//
+// For the open kernel all three components share the single factor 1/r^(l+2).
+// A source surface splits them, because psi = (l+1) M_l(r) Y_l gives
+//
+//   B_r   = -(l+1) M_l'(r) Y_l          -> factor -M_l'(r)      * surface value
+//   B_tan = -(l+1) M_l(r)/r * grad_S Y  -> factor (l+1)M_l(r)/r * surface value
+//
+// Both reduce to r^-(l+2) as R_ss -> infinity, so the open path is unchanged.
+// The split is the whole point: it is what drives B_tan to zero at r = R_ss
+// (M_l(R_ss) = 0) while B_r stays finite there.
 template <typename F>
-void fill_scaled(SimState &state, int l, F surface_value) {
+void fill_scaled(SimState &state, int l, double rss, F surface_value) {
   const int N = state.n_surface;
   for (int k = 0; k < state.n_radial; ++k) {
     const double r = state.radii[k];
-    const double f = std::pow(r, -(l + 2));
+    // The open path keeps the historical single-factor expression verbatim, so
+    // that runs without a source surface stay bit-for-bit reproducible.
+    double f_r, f_tan;
+    if (rss <= 0.0) {
+      f_r = f_tan = std::pow(r, -(l + 2));
+    } else {
+      double M, dM;
+      ss_multiplier(l, r, rss, M, dM);
+      f_r = -dM;
+      f_tan = (l + 1) * M / r;
+    }
     for (int i = 0; i < N; ++i) {
       const Bsurf b = surface_value(i);
       const int t = idx3(k, i, N);
-      state.b_r[t] = f * b.br;
-      state.b_theta[t] = f * b.bt;
-      state.b_phi[t] = f * b.bp;
+      state.b_r[t] = f_r * b.br;
+      state.b_theta[t] = f_tan * b.bt;
+      state.b_phi[t] = f_tan * b.bp;
     }
   }
 }
@@ -83,8 +105,8 @@ Basis basis_at(const SimState &state, int i) {
 //   B_theta = sin(theta)
 //   B_phi   = 0                                        (all at r = 1)
 // ---------------------------------------------------------------------------
-void exact_dipole(SimState &state) {
-  fill_scaled(state, 1, [&state](int i) {
+void exact_dipole(SimState &state, double rss) {
+  fill_scaled(state, 1, rss, [&state](int i) {
     const double z = state.z[i];
     return Bsurf{2.0 * z, std::sqrt(std::max(0.0, 1.0 - z * z)), 0.0};
   });
@@ -98,11 +120,12 @@ void exact_dipole(SimState &state) {
 //   B_theta = cos(alpha) sin(theta) - sin(alpha) cos(theta) cos(phi)
 //   B_phi   = sin(alpha) sin(phi)
 // ---------------------------------------------------------------------------
-void exact_tilted_dipole(SimState &state, double tilt_deg = 45.0) {
+void exact_tilted_dipole(SimState &state, double rss,
+                         double tilt_deg = 45.0) {
   const double tilt = tilt_deg * M_PI / 180.0;
   const double ca = std::cos(tilt);
   const double sa = std::sin(tilt);
-  fill_scaled(state, 1, [&state, ca, sa](int i) {
+  fill_scaled(state, 1, rss, [&state, ca, sa](int i) {
     const Basis b = basis_at(state, i);
     return Bsurf{2.0 * (sa * state.x[i] + ca * state.z[i]),
                  ca * b.sin_t - sa * b.cos_t * b.cos_p, sa * b.sin_p};
@@ -119,8 +142,8 @@ void exact_tilted_dipole(SimState &state, double tilt_deg = 45.0) {
 // Every component carries a sin^2(theta) factor, so they vanish smoothly at the
 // poles and the 1/sin(theta) metric factor never blows up.
 // ---------------------------------------------------------------------------
-void exact_y43(SimState &state) {
-  fill_scaled(state, 4, [&state](int i) {
+void exact_y43(SimState &state, double rss) {
+  fill_scaled(state, 4, rss, [&state](int i) {
     const Basis b = basis_at(state, i);
     const double sin2 = b.sin_t * b.sin_t;
     // triple-angle identities: cos(3p) = cos p (4 cos^2 p - 3),
@@ -194,14 +217,23 @@ void ExactTangentialFieldModule::execute(const RunConfig &cfg,
 
   const std::string &bc = cfg.boundary_conds;
 
+  const double rss = cfg.source_surface_radius;
+
   if (bc == "dipole")
-    exact_dipole(state);
+    exact_dipole(state, rss);
   else if (bc == "tilted_dipole")
-    exact_tilted_dipole(state);
-  else if (bc == "shifted_dipole")
+    exact_tilted_dipole(state, rss);
+  else if (bc == "shifted_dipole") {
+    // See exact_potential: no closed-form PFSS solution for an off-centre
+    // dipole, so there is no reference to compare against.
+    if (rss > 0.0)
+      throw std::runtime_error(
+          "exact_tangential_field: shifted_dipole has no closed-form solution "
+          "with a source surface. Use dipole, tilted_dipole or y43 for PFSS "
+          "verification.");
     exact_shifted_dipole(state);
-  else if (bc == "y43")
-    exact_y43(state);
+  } else if (bc == "y43")
+    exact_y43(state, rss);
   else
     throw std::runtime_error("exact_tangential_field only supports dipole / "
                              "tilted_dipole / shifted_dipole / y43, got: \"" +

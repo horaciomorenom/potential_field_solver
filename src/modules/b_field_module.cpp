@@ -34,7 +34,7 @@
 // entries, so no atomics are needed.
 // ---------------------------------------------------------------------------
 void BFieldModule::execute(const RunConfig &cfg, SimState &state) {
-  (void)cfg;
+  const double rss = cfg.source_surface_radius;
 
   const int N = state.n_surface;
   if (N <= 0)
@@ -59,7 +59,7 @@ void BFieldModule::execute(const RunConfig &cfg, SimState &state) {
   state.b_phi.assign(static_cast<std::size_t>(n_targets), 0.0);
 
 #pragma omp parallel for schedule(static) default(none)                        \
-    shared(N, n_targets, h, state)
+    shared(N, n_targets, h, rss, state)
   for (int t = 0; t < n_targets; ++t) {
     // Inverse of idx3(k, i, N): the flattening is shell-major.
     const int k = t / N; // shell index
@@ -70,7 +70,7 @@ void BFieldModule::execute(const RunConfig &cfg, SimState &state) {
     const double rk = state.radii[k];
 
     double Bx, By, Bz;
-    eval_B(state, h, rk * ux, rk * uy, rk * uz, Bx, By, Bz);
+    eval_B(state, h, rss, rk * ux, rk * uy, rk * uz, Bx, By, Bz);
 
     // Spherical unit vectors at the target direction. Same construction as the
     // old tangential_field module, including the pole fallback: at sin(theta)

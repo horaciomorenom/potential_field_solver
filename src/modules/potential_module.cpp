@@ -15,6 +15,10 @@
 //
 //   integral_{S^2} G(x_t, y) dS(y) = 4*pi / r_t                          (*)
 //
+// With a source surface the same argument gives 4*pi*(1/r_t - 1/R_ss), since
+// the PFSS multiplier at l = 0 is M_0 = 1/r - 1/R_ss. That is the only line
+// below that changes; see green_moment() in greens.hpp.
+//
 // Adding and subtracting a locally constant density B_r(x_i) and evaluating
 // its contribution with (*) instead of the quadrature gives
 //
@@ -80,7 +84,7 @@
 // results are validated.
 // ---------------------------------------------------------------------------
 void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
-  (void)cfg;
+  const double rss = cfg.source_surface_radius;
 
   const int N = state.point_count;
   const int n_radial = state.n_radial;
@@ -93,8 +97,14 @@ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
 
   state.potential.assign(static_cast<std::size_t>(n_targets), 0.0);
 
-#pragma omp parallel for schedule(static) default(none)                        \
-    shared(N, n_radial, n_targets, inv4pi, h, state)
+  // One correction workspace per thread, reused across targets rather than
+  // rebuilt on the stack each iteration (it is a few KB).
+#pragma omp parallel default(none)                                             \
+    shared(N, n_radial, n_targets, inv4pi, h, rss, state)
+  {
+    SourceSurface ss;
+
+#pragma omp for schedule(static)
   for (int t = 0; t < n_targets; ++t) {
     // Inverse of idx3(k, i, N): the flattening is shell-major.
     const int k = t / N; // shell index
@@ -102,6 +112,11 @@ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
 
     const double rk = state.radii[k];
     const bool subtract = use_subtraction(rk, h);
+
+    // PFSS correction coefficients depend only on the radius, so they are
+    // built once per target and reused across the whole O(N) source loop.
+    // Inactive (and free) when source_surface_radius is unset.
+    ss_init(ss, rss, rk);
 
     const double xt = rk * state.x[i];
     const double yt = rk * state.y[i];
@@ -117,8 +132,14 @@ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
       if (i == j && subtract)
         continue;
 
+      // The plain kernel is called directly when no source surface is set, so
+      // that path stays bit-for-bit identical to the pre-PFSS solver rather
+      // than merely algebraically equal.
       const double g =
-          green_function(state.x[j], state.y[j], state.z[j], xt, yt, zt);
+          ss.active()
+              ? green_function(state.x[j], state.y[j], state.z[j], xt, yt, zt,
+                               ss)
+              : green_function(state.x[j], state.y[j], state.z[j], xt, yt, zt);
 
       sum += state.grad_r[j] * g * state.areas[j];
       if (subtract)
@@ -127,12 +148,14 @@ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
 
     if (subtract) {
       // Replace the locally constant part of the density by its exact
-      // integral 4*pi/r_t, cancelling the near-singular quadrature error.
-      sum += state.grad_r[i] * (4.0 * M_PI / rk - kernel);
+      // integral, cancelling the near-singular quadrature error. With a source
+      // surface that moment is 4*pi*(1/r_t - 1/R_ss); see green_moment.
+      sum += state.grad_r[i] * (green_moment(rk, rss) - kernel);
     }
 
     state.potential[idx3(k, i, N)] = inv4pi * sum;
   }
+  } // omp parallel
 
   state.solve_residual = 0.0;
 }

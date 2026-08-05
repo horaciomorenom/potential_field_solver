@@ -1,0 +1,18 @@
+# PFSS solve: boundary integral with a source surface at r = 2.5.
+#
+# source_surface_radius closes the domain with B_theta = B_phi = 0 at R_ss
+# instead of psi -> 0 at infinity. r_max must not exceed it -- the kernel is
+# undefined above the source surface, where the field is purely radial.
+#
+# The defining check is the outermost shell: b_theta and b_phi there should
+# converge to zero under refinement, which the open kernel cannot do.
+point_count 10082
+grid_type uniform
+n_radial 8
+r_max 2.5
+radial_grid_type uniform
+source_surface_radius 2.5
+boundary_conditions y43
+modules latlon_grid radial_grid boundary_conds potential b_field output
+write_output true
+output_file outputs/solver/results_pfss.csv

@@ -49,6 +49,8 @@ RunConfig read_namelist(const std::string &filename) {
       ss >> cfg.r_max;
     } else if (key == "radial_grid_type") {
       ss >> cfg.radial_grid_type;
+    } else if (key == "source_surface_radius") {
+      ss >> cfg.source_surface_radius;
     } else if (key == "fieldline_seed_mode") {
       ss >> cfg.fieldline_seed_mode;
     } else if (key == "fieldline_n_theta") {

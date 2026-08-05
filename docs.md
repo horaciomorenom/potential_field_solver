@@ -46,6 +46,7 @@ Every run is controlled by a plain-text namelist. Lines starting with `#` are co
 | `n_radial` | int | 1 | Number of spherical shells (see *Radial grid*). `1` = surface-only solve |
 | `r_max` | double | 1.0 | Radius of the outermost shell; the innermost is always r = 1 |
 | `radial_grid_type` | string | `uniform` | Radial spacing. Only `uniform` is implemented |
+| `source_surface_radius` | double | `0` | PFSS source surface R_ss. `0` = open kernel (ψ→0 at infinity). Requires `r_max ≤ R_ss` |
 | `boundary_conditions` | string | `dipole` | Boundary condition type (see below) |
 | `tolerance` | double | 1e-6 | Solver convergence tolerance |
 | `max_iterations` | int | 1000 | Maximum solver iterations |
@@ -367,6 +368,100 @@ singularity is the genuine one at R = 0, r_t = 1.
 > two agree on the surface (r_s = r_t = 1), so the surface-only solver was
 > correct, but off-surface the r_s form is short by log(r_t).
 
+### Source surface — PFSS (`source_surface_radius`)
+
+By default the solver imposes ψ → 0 at infinity: a current-free *open* model.
+Setting `source_surface_radius R_ss` closes the domain at r = R_ss with
+B_θ = B_φ = 0 there — the standard PFSS boundary condition. It is a property of
+the kernel, so it applies to `potential`, `b_field` and `fieldline_trace` alike;
+no module list changes.
+
+The harmonic multiplier is
+
+```
+M_l(r) = [ R_ss^(2l+1)/r^(l+1) - r^l ] / [ l + (l+1) R_ss^(2l+1) ]
+psi = sum_lm B_r,lm M_l(r) Y_lm          G_ss = sum_l (2l+1) M_l(r) P_l(cos gamma)
+```
+
+which satisfies −M_l′(1) = 1 (the boundary condition), M_l(R_ss) = 0 (the
+tangential field vanishes on the source surface), and M_l → 1/[(l+1)r^(l+1)] as
+R_ss → ∞ (the open kernel).
+
+**There is no elementary closed form** — R_ss^(2l+1) sits in the denominator, so
+the generating-function identity behind `2/R + log(...)` does not close. What
+does close is the *difference* from the open kernel, which converges
+geometrically:
+
+```
+C_l(r)     = M_l(r) - 1/[(l+1) r^(l+1)]
+           = -[ l + (l+1) r^(2l+1) ] / [ (l+1) r^(l+1) ( l + (l+1) R_ss^(2l+1) ) ]
+G_ss(r, u) = G(r, u) + sum_{l=0}^{L} (2l+1) C_l(r) P_l(u)
+```
+
+Successive terms fall by exactly `r/R_ss²` — worst case `1/R_ss` at the top of
+the domain — so `L = ceil(39/ln(R_ss²/r))` reaches double precision. At the
+standard R_ss = 2.5 that is L = 22 on the surface and 43 at the source surface.
+
+> This truncates a **smooth, geometrically convergent remainder at machine
+> precision**, not the boundary data. The full-resolution magnetogram still
+> enters the quadrature untruncated; L only controls how many terms of an
+> analytic correction are summed. That is the distinction from spherical-
+> harmonic PFSS codes, where the expansion order limits the data itself.
+
+Two consequences keep the rest of the solver unchanged. The correction series is
+analytic everywhere in 1 ≤ r ≤ R_ss, so all singular behaviour stays in the open
+kernel and singularity subtraction carries over verbatim. And both exact moments
+survive — only l = 0 contributes, with M₀ = 1/r − 1/R_ss:
+
+```
+integral G_ss dS       = 4*pi (1/r_t - 1/R_ss)     <- replaces 4*pi/r_t
+integral grad_t G_ss dS = -(4*pi/r_t^3) x_t        <- UNCHANGED
+```
+
+The vector moment is untouched because the −1/R_ss offset differentiates away,
+so `eval_B` needed no change at all.
+
+Cost is O(L) extra flops per source-target pair, and grows as R_ss → 1.
+`radial_grid` rejects `R_ss` below ~1.08, where L would exceed the `SS_MAX_L`
+cap in `greens.hpp`; physical source surfaces are 1.5 to 3.5.
+
+#### On the source surface
+
+`G_ss(R_ss, u) = 0` identically for every u, since M_l(R_ss) = 0 term by term.
+So ψ and both tangential components are **exactly zero on the outermost shell**,
+independent of the quadrature — the same kind of structural exactness as
+machine-precision B_r on shell 0. Measured on `namelists/solver/namelist_pfss.txt`
+(y43, N = 10082, R_ss = 2.5):
+
+| r | \|ψ\| | \|B_r\| | \|B_φ\| | \|B_θ\| |
+|---|---|---|---|---|
+| 1.000 | 1.6e-1 | 8.0e-1 | 5.6e-1 | 3.8e-1 |
+| 2.286 | 1.4e-3 | 7.6e-3 | 2.3e-3 | 1.6e-3 |
+| 2.500 | **2.3e-18** | 5.9e-3 | **9.3e-18** | **1.1e-17** |
+
+This doubles as a check on the truncation: were L too small, ψ at R_ss would sit
+at the truncation level rather than at roundoff.
+
+#### Accuracy
+
+Against the analytic PFSS reference (`exact_potential` / `exact_tangential_field`
+now carry the M_l scaling), y43 on `uniform`, R_ss = 2.5, relative L2:
+
+| N | ψ (r = 1) | B (r = 1) | ψ (r = 1.375) | B (r = 1.375) |
+|---|---|---|---|---|
+| 800 | 2.3e-3 | 1.4e-1 | 5.7e-6 | 3.7e-5 |
+| 3200 | 3.9e-4 | 6.9e-2 | 4.7e-10 | 1.2e-9 |
+| 12800 | 9.2e-5 | 3.5e-2 | 1.7e-12 | 4.0e-12 |
+
+i.e. the same ladder as the open kernel: O(h²) for the surface potential, O(h)
+for the surface tangential field, superalgebraic off the surface. The correction
+series is analytic and contributes no new error term. Setting
+`source_surface_radius 1e6` reproduces the open solve to 3e-15 off the surface.
+
+`shifted_dipole` is not a single harmonic about the origin and has no
+closed-form PFSS solution, so both exact modules throw rather than emit a wrong
+reference. Use `dipole`, `tilted_dipole` or `y43` for PFSS verification.
+
 ### Magnetogram (`magnetogram` module)
 
 Reads a gzipped FITS magnetogram (via `read_fits_gz`, `src/fits_utils.cpp`).
@@ -662,6 +757,17 @@ python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv \
        --surface outputs/solver/results_cr2077_surface.csv
 ```
 
+**With a source surface** the escape radius defaults to R_ss rather than
+`fieldline_r_max`: above it the field is radial by construction and the kernel
+is undefined, so a line reaching R_ss is open in the PFSS sense. An explicit
+`fieldline_r_max` still wins but is clamped to R_ss.
+
+Validated against the analytic PFSS dipole, whose field lines obey
+`r/(2R_ss³ + r³) = K sin²θ`, so the last closed line (K = 1/(3R_ss²)) leaves the
+surface at `sin²θ = 3R_ss² r / (2R_ss³ + r³)`. At R_ss = 2.5 and the seed radius
+r = 1.0313 that is θ = 50.64°; the traced open/closed transition falls between
+50.5° and 51.5°, i.e. within the seed spacing, and symmetrically at 129.36°.
+
 Validation (dipole boundary data, `namelists/solver/namelist_fieldlines_dipole.txt`):
 traced lines conserve the exact-dipole invariant L = r/sin²θ to ~1e-2 at
 N = 800 falling second order to ~7e-4 at N = 51200, φ drift is machine zero,
@@ -694,7 +800,9 @@ format, plus a manifest:
 `x y z` and `area` are the *physical* values at that radius (r·x and r²·area),
 so every existing plotting and comparison script works on a shell file
 unchanged. `grad_r grad_theta grad_phi` are surface quantities and are written
-only on shell 0, zero above it — 3-D field components are not computed yet.
+only on shell 0, zero above it, *unless* `b_field` ran — that module fills all
+three components on every shell (see above), and `output` writes them into the
+same three columns.
 
 > Full precision matters for verification, not just tidiness. With the former
 > 10 digits the printed values saturated off the surface and convergence studies

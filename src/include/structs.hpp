@@ -24,6 +24,12 @@ struct RunConfig {
   double r_max = 1.0;                     // outermost radius (r_min is 1)
   std::string radial_grid_type = "uniform"; // reserved: uniform_log, ...
 
+  // Source surface (PFSS). 0 (or negative) selects the open kernel: psi -> 0
+  // at infinity, the historical behaviour. A positive value closes the domain
+  // at r = R_ss with B_theta = B_phi = 0 there; the field is purely radial
+  // above it and the kernel is undefined outside, so r_max must not exceed it.
+  double source_surface_radius = 0.0;
+
   // Field-line tracing (fieldline_trace module). Lengths marked "0 = auto"
   // are derived at run time from the mean surface spacing h = sqrt(4*pi/N):
   // r_seed -> 1 + h, step -> 0.25*h, r_end -> 1 + 0.5*h.

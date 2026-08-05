@@ -66,8 +66,8 @@
 // be tagged KOKKOS_INLINE_FUNCTION as-is during the Kokkos port, like the
 // kernels in greens.hpp.
 // ---------------------------------------------------------------------------
-inline void eval_B(const SimState &state, double h, double xt, double yt,
-                   double zt, double &Bx, double &By, double &Bz) {
+inline void eval_B(const SimState &state, double h, double rss, double xt,
+                   double yt, double zt, double &Bx, double &By, double &Bz) {
   const int N = state.n_surface;
   const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
 
@@ -92,6 +92,12 @@ inline void eval_B(const SimState &state, double h, double xt, double yt,
 
   const bool subtract = use_subtraction(rt, h);
 
+  // PFSS correction coefficients, built once per call (O(L)) and reused across
+  // the O(N) source loop. Inactive and free when rss <= 0. The tracer calls
+  // this at scattered radii, so there is nothing to hoist any further.
+  SourceSurface ss;
+  ss_init(ss, rss, rt);
+
   double sx = 0, sy = 0, sz = 0; // sum_j g_j gradG_j A_j
   double kx = 0, ky = 0, kz = 0; // sum_j gradG_j A_j (near band only)
   int istar = -1;
@@ -115,8 +121,8 @@ inline void eval_B(const SimState &state, double h, double xt, double yt,
     }
 
     double gx, gy, gz;
-    green_function_gradient(state.x[j], state.y[j], state.z[j], xt, yt, zt, gx,
-                            gy, gz);
+    green_function_gradient(state.x[j], state.y[j], state.z[j], xt, yt, zt, ss,
+                            gx, gy, gz);
     const double A = state.areas[j];
     sx += state.grad_r[j] * gx * A;
     sy += state.grad_r[j] * gy * A;
@@ -150,6 +156,8 @@ inline void eval_B(const SimState &state, double h, double xt, double yt,
     kx -= ax_star;
     ky -= ay_star;
     kz -= az_star;
+    // Unchanged by a source surface: the PFSS multiplier only adds the
+    // constant -1/R_ss at l = 0, which differentiates away. See greens.hpp.
     const double m = -4.0 * M_PI / (rt * rt * rt);
     sx += g0 * (m * xt - kx);
     sy += g0 * (m * yt - ky);

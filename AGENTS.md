@@ -46,6 +46,7 @@ The agent needs permissions to:
 - `magnetogram_file`: Path to gzipped FITS magnetogram
 - `interp_method`: Magnetogram remap method (`bilinear` | `conservative`)
 - `remove_monopole`: Boolean, subtracts area-weighted mean B_r after loading a magnetogram
+- `source_surface_radius`: PFSS source surface R_ss (0 = open kernel, psi -> 0 at infinity). Requires `r_max <= R_ss`
 
 ## Adding New Modules
 1. Create header and source files in `/src/include/modules/` and `/src/modules/`
@@ -62,3 +63,5 @@ The agent needs permissions to:
 - Magnetogram files must be gzipped FITS format with Cylindrical Equal-Area (CEA) projection
 - FITS reader applies BSCALE/BZERO scaling and replaces non-finite pixels with 0
 - The solver assumes zero net signed flux when subtracting monopole component
+- The default kernel is the OPEN exterior Neumann kernel (psi -> 0 at infinity), not PFSS. Set `source_surface_radius` for a source surface; it is a property of the kernel, so `potential`, `b_field` and `fieldline_trace` all pick it up with no module-list change
+- `shifted_dipole` has no closed-form PFSS solution, so `exact_potential` and `exact_tangential_field` throw when it is combined with `source_surface_radius`

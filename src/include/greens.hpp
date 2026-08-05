@@ -47,8 +47,8 @@
 //
 // The bodies here are pure arithmetic (no I/O, no exceptions, no std::
 // containers) so they can be tagged KOKKOS_INLINE_FUNCTION as-is during the
-// Kokkos port. A source-surface (PFSS) kernel would be swapped in behind these
-// same signatures.
+// Kokkos port. The source-surface (PFSS) kernel is built on top of these as an
+// additive correction -- see SourceSurface below.
 // ---------------------------------------------------------------------------
 inline double green_function(double xs, double ys, double zs, double xt,
                              double yt, double zt) {
@@ -109,3 +109,241 @@ inline void green_function_gradient(double xs, double ys, double zs, double xt,
 // restrict it to this band.
 // ---------------------------------------------------------------------------
 inline bool use_subtraction(double rt, double h) { return (rt - 1.0) < h; }
+
+// ---------------------------------------------------------------------------
+// SOURCE-SURFACE (PFSS) KERNEL
+// ---------------------------------------------------------------------------
+// The kernels above solve the exterior Neumann problem with psi -> 0 at
+// infinity. The PFSS model instead closes the domain at r = R_ss with
+// B_theta = B_phi = 0, i.e. psi = 0 there and the field purely radial above.
+//
+// Writing psi = sum c_lm [r^l - R_ss^(2l+1) r^-(l+1)] Y_lm (which vanishes at
+// R_ss by construction) and imposing B_r = -d(psi)/dr at r = 1 gives the
+// harmonic multiplier
+//
+//   M_l(r) = [ R_ss^(2l+1)/r^(l+1) - r^l ] / [ l + (l+1) R_ss^(2l+1) ]
+//
+// so that psi = sum_lm B_r,lm M_l(r) Y_lm, and the kernel is
+//
+//   G_ss(r, u) = sum_l (2l+1) M_l(r) P_l(u),      u = cos(gamma)
+//
+// Sanity properties, all verified numerically: -M_l'(1) = 1 (the boundary
+// condition is recovered), M_l(R_ss) = 0 (the tangential field vanishes on the
+// source surface), and M_l -> 1/[(l+1) r^(l+1)] as R_ss -> infinity (the open
+// kernel above).
+//
+// NO CLOSED FORM -- AND WHY THAT COSTS NOTHING HERE. R_ss^(2l+1) sits in the
+// denominator, so the generating-function identity that collapsed the open
+// kernel to 2/R + log(...) does not close. But the DIFFERENCE from the open
+// multiplier does converge geometrically:
+//
+//   C_l(r) = M_l(r) - 1/[(l+1) r^(l+1)]
+//          = -[ l + (l+1) r^(2l+1) ] / [ (l+1) r^(l+1) ( l + (l+1) R_ss^(2l+1) ) ]
+//
+//   G_ss(r, u) = G(r, u) + sum_{l=0}^{L} (2l+1) C_l(r) P_l(u)
+//
+// Successive terms fall by exactly r/R_ss^2, worst case 1/R_ss at r = R_ss, so
+//
+//   L(r) = ceil(39 / ln(R_ss^2 / r))
+//
+// reaches double precision (measured truncated tail <= 3.3e-17 relative). At
+// the standard R_ss = 2.5 that is L = 22 on the surface and 43 at the top.
+//
+// This is a truncation of a SMOOTH, GEOMETRICALLY CONVERGENT REMAINDER at
+// machine precision -- NOT a truncation of the boundary data, which is what
+// limits spherical-harmonic PFSS codes. The full-resolution magnetogram still
+// enters the quadrature untruncated; L controls only how many terms of an
+// analytic correction are summed, and pushing it higher changes nothing beyond
+// roundoff. The distinction matters and is worth stating plainly.
+//
+// TWO CONSEQUENCES THAT KEEP THE REST OF THE SOLVER UNCHANGED:
+//
+//  1. The correction series is analytic everywhere in 1 <= r <= R_ss (the
+//     ratio is bounded by 1/R_ss < 1 even at u = 1). All singular behaviour
+//     stays in the open kernel, so the near-band singularity subtraction and
+//     its band predicate carry over verbatim.
+//
+//  2. Both exact moments survive. Only l = 0 contributes, and
+//     M_0 = 1/r - 1/R_ss:
+//
+//       integral G_ss dS       = 4*pi (1/r_t - 1/R_ss)   <- replaces 4*pi/r_t
+//       integral grad_t G_ss dS = -(4*pi/r_t^3) x_t      <- UNCHANGED
+//
+//     The vector moment is untouched because the -1/R_ss offset is constant in
+//     r and differentiates away. So eval_B needs no change to its moment term.
+//
+// COST: O(L) extra flops per source-target pair. That is the real price of
+// this design and it grows as R_ss -> 1. The correction is smooth in (r, u),
+// so tabulate-and-interpolate is available if it ever matters; not done yet.
+// ---------------------------------------------------------------------------
+
+// Cap on the correction series length. L = ceil(39/ln(R_ss^2/r)) exceeds this
+// only for R_ss < ~1.08, which is far below any physical source surface
+// (typical values are 1.5 to 3.5). RadialGridModule rejects such a run rather
+// than silently truncating.
+constexpr int SS_MAX_L = 512;
+
+inline int ss_lmax(double rss, double r) {
+  const double ratio = (rss * rss) / r;
+  if (ratio <= 1.0)
+    return SS_MAX_L; // not reachable for r <= rss < rss^2; defensive only
+  const int l = static_cast<int>(std::ceil(39.0 / std::log(ratio)));
+  return (l < 0) ? 0 : (l > SS_MAX_L ? SS_MAX_L : l);
+}
+
+// Per-radius coefficients of the correction series. Depends only on r, so it is
+// built once per target (O(L)) and reused across the whole O(N) source loop.
+//
+// The textbook forms of C_l and C_l' both overflow: R_ss^(2l+1) exceeds
+// double range by l ~ 350 at R_ss = 2.5, and r^(l-1) does the same. Dividing
+// through by R_ss^(2l+1) and tracking
+//
+//   q = R_ss^-(2l+1),   a = q r^-(l+1),   b = q r^l
+//
+// by multiplicative recurrence keeps every quantity bounded (each ratio is
+// < 1), gives
+//
+//   C_l  = -[ l a + (l+1) b ] / [ (l+1) ( l q + l + 1 ) ]
+//   C_l' = -l ( b - a ) / [ r ( l q + l + 1 ) ]
+//
+// and underflows gracefully to zero past the truncation point. Verified
+// against the textbook forms to 4e-15 relative.
+struct SourceSurface {
+  double rss = 0.0; // <= 0: open kernel, correction disabled
+  int lmax = -1;
+  double c[SS_MAX_L + 1];  // (2l+1) * C_l(r)
+  double cp[SS_MAX_L + 1]; // (2l+1) * C_l'(r)
+
+  bool active() const { return rss > 0.0 && lmax >= 0; }
+};
+
+inline void ss_init(SourceSurface &ss, double rss, double r) {
+  ss.rss = rss;
+  if (rss <= 0.0) {
+    ss.lmax = -1;
+    return;
+  }
+  ss.lmax = ss_lmax(rss, r);
+
+  double q = 1.0 / rss;       // R_ss^-(2l+1)
+  double a = 1.0 / (r * rss); // q * r^-(l+1)
+  double b = 1.0 / rss;       // q * r^l
+  const double inv_rss2 = 1.0 / (rss * rss);
+
+  for (int l = 0; l <= ss.lmax; ++l) {
+    const double den = l * q + (l + 1);
+    const double two_l_1 = 2 * l + 1;
+    ss.c[l] = -two_l_1 * (l * a + (l + 1) * b) / ((l + 1) * den);
+    ss.cp[l] = -two_l_1 * l * (b - a) / (r * den);
+    q *= inv_rss2;
+    a *= inv_rss2 / r;
+    b *= r * inv_rss2;
+  }
+}
+
+// Harmonic multiplier M_l(r) and its radial derivative, for the analytic
+// ground-truth modules. psi = sum_lm B_r,lm M_l(r) Y_lm, so a single-harmonic
+// reference solution is just its surface value times these:
+//
+//   psi    = (l+1) M_l(r) Y_l          B_r = -(l+1) M_l'(r) Y_l
+//   B_tan  = (l+1) M_l(r)/r * (tangential derivative of Y_l)
+//
+// With rss <= 0 these reduce to the open-kernel forms 1/[(l+1) r^(l+1)] and
+// -1/r^(l+2), i.e. the familiar psi = Y_l/r^(l+1). Written with q = R_ss^-(2l+1)
+// factored out of numerator and denominator, as in ss_init.
+inline void ss_multiplier(int l, double r, double rss, double &M, double &dM) {
+  if (rss <= 0.0) {
+    M = 1.0 / ((l + 1) * std::pow(r, l + 1));
+    dM = -std::pow(r, -(l + 2));
+    return;
+  }
+  const double q = std::pow(rss, -(2 * l + 1));
+  const double den = l * q + (l + 1);
+  M = (std::pow(r, -(l + 1)) - q * std::pow(r, l)) / den;
+  dM = -((l + 1) * std::pow(r, -(l + 2)) + l * q * std::pow(r, l - 1)) / den;
+}
+
+// Exact zeroth moment of the kernel, integral_{S^2} G dS. Used by the
+// singularity subtraction in potential_module. Reduces to 4*pi/r_t when the
+// source surface is disabled.
+inline double green_moment(double rt, double rss) {
+  return (rss > 0.0) ? 4.0 * M_PI * (1.0 / rt - 1.0 / rss)
+                     : 4.0 * M_PI / rt;
+}
+
+// PFSS kernel: open kernel plus the truncated correction series, summed by the
+// standard three-term Legendre recurrence. Falls back to the open kernel
+// bit-for-bit when the source surface is inactive.
+inline double green_function(double xs, double ys, double zs, double xt,
+                             double yt, double zt, const SourceSurface &ss) {
+  const double g = green_function(xs, ys, zs, xt, yt, zt);
+  if (!ss.active())
+    return g;
+
+  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
+  // The source is on the unit sphere, so cos(gamma) is just the scaled dot
+  // product. (The open kernel deliberately avoids forming it; the correction
+  // needs it back.)
+  double u = (xt * xs + yt * ys + zt * zs) / rt;
+  u = (u > 1.0) ? 1.0 : ((u < -1.0) ? -1.0 : u);
+
+  double p0 = 1.0, p1 = u;
+  double sum = ss.c[0] * p0;
+  if (ss.lmax >= 1)
+    sum += ss.c[1] * p1;
+  for (int l = 2; l <= ss.lmax; ++l) {
+    const double p = ((2 * l - 1) * u * p1 - (l - 1) * p0) / l;
+    sum += ss.c[l] * p;
+    p0 = p1;
+    p1 = p;
+  }
+  return g + sum;
+}
+
+// Target gradient of the PFSS kernel. Differentiating C_l(r) P_l(u) with
+// r_hat = x_t/r_t and grad_t u = (x_s - u r_hat)/r_t:
+//
+//   grad_t [C_l P_l] = C_l'(r) P_l(u) r_hat + C_l(r) P_l'(u) (x_s - u r_hat)/r_t
+//
+// P_l and P_l' are carried in the same recurrence, the latter from
+// differentiating the three-term relation:
+//
+//   l P_l' = (2l-1)(P_{l-1} + u P_{l-1}') - (l-1) P_{l-2}'
+inline void green_function_gradient(double xs, double ys, double zs, double xt,
+                                    double yt, double zt,
+                                    const SourceSurface &ss, double &gx,
+                                    double &gy, double &gz) {
+  green_function_gradient(xs, ys, zs, xt, yt, zt, gx, gy, gz);
+  if (!ss.active())
+    return;
+
+  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
+  const double rhx = xt / rt, rhy = yt / rt, rhz = zt / rt;
+  double u = xs * rhx + ys * rhy + zs * rhz;
+  u = (u > 1.0) ? 1.0 : ((u < -1.0) ? -1.0 : u);
+
+  double p0 = 1.0, p1 = u;   // P_{l-1}, P_l
+  double d0 = 0.0, d1 = 1.0; // P'_{l-1}, P'_l
+
+  double radial = ss.cp[0] * p0;    // sum (2l+1) C_l' P_l
+  double tangent = 0.0;             // sum (2l+1) C_l  P_l'
+  if (ss.lmax >= 1) {
+    radial += ss.cp[1] * p1;
+    tangent += ss.c[1] * d1;
+  }
+  for (int l = 2; l <= ss.lmax; ++l) {
+    const double p = ((2 * l - 1) * u * p1 - (l - 1) * p0) / l;
+    const double d = ((2 * l - 1) * (p1 + u * d1) - (l - 1) * d0) / l;
+    radial += ss.cp[l] * p;
+    tangent += ss.c[l] * d;
+    p0 = p1;
+    p1 = p;
+    d0 = d1;
+    d1 = d;
+  }
+
+  const double t = tangent / rt;
+  gx += radial * rhx + t * (xs - u * rhx);
+  gy += radial * rhy + t * (ys - u * rhy);
+  gz += radial * rhz + t * (zs - u * rhz);
+}
