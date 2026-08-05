@@ -1,25 +1,23 @@
-# PFSS field-line tracing on a dense equal-area grid, driven by a real
-# magnetogram (CR2077).
+# PFSS field-line tracing driven by a real magnetogram (CR2077), on the map's
+# NATIVE grid with no interpolation.
 #
-# grid_type uniform_cos_theta is the equal-area lat-lon grid, which is what the
-# CEA synoptic map maps onto; magnetogram_interp remaps the FITS pixels onto it
-# at whatever point_count is asked for, so the source density is set here rather
-# than by the FITS header.
+# The `magnetogram` module builds the quadrature grid directly at the CEA pixel
+# centres and copies each pixel into grad_r -- the CEA projection is uniform in
+# sine-latitude, so it maps 1:1 onto an equal-area grid. Grid dimensions come
+# from the FITS header (360 x 180 = 64800 points here), so point_count and
+# grid_type play no part and are deliberately absent.
 #
 # No potential solve: the tracer evaluates B directly from the differentiated
-# kernel, so the pipeline is grid -> boundary data -> trace.
+# kernel, so the pipeline is boundary data -> trace.
 #
 # With source_surface_radius set, the escape radius IS the source surface: a
 # line that reaches r = 2.5 is open in the PFSS sense.
-point_count 40000
-grid_type uniform_cos_theta
 source_surface_radius 2.5
 
 magnetogram_file initial_data/cr2077.gz
-interp_method bilinear
 remove_monopole true
 
-modules latlon_grid magnetogram_interp fieldline_trace output
+modules magnetogram fieldline_trace output
 
 fieldline_seed_mode flux
 fieldline_n_seeds 200
