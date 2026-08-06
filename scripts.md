@@ -93,7 +93,7 @@ runs the solver twice, and writes:
 ## `run_convergence_3d.sh` — full 3-D grid (Y₄³ ground truth)
 
 ```
-./run_convergence_3d.sh <max_steps> [output_dir] [grid_type]
+./run_convergence_3d.sh <max_steps> [output_dir] [grid_type] [bc] [r_ss]
 ```
 
 | Argument | Default | Description |
@@ -101,6 +101,16 @@ runs the solver twice, and writes:
 | `max_steps` | required | Number of **surface** resolution levels to run |
 | `output_dir` | `outputs/convergence_data_3d` | Directory for CSV output |
 | `grid_type` | `uniform` | `uniform`, `uniform_cos_theta` or `gauss_legendre` |
+| `bc` | from the namelists (`y43`) | `boundary_conditions` override. Must be one the exact modules support: `dipole`, `tilted_dipole`, `y43` — `shifted_dipole` has no closed form under a source surface |
+| `r_ss` | unset = open kernel | `source_surface_radius` override. Requires `r_max ≤ r_ss` |
+
+Both overrides are substituted into the temporary namelists and recorded in
+`run_info.txt`, so the committed Y₄³ reference namelists are never edited. A
+PFSS dipole study on the equal-area grid is therefore:
+
+```bash
+./run_convergence_3d.sh 10 outputs/conv3d_pfss_dipole uniform_cos_theta dipole 2.5
+```
 
 Refines the surface exactly as `run_convergence_latlon.sh` does (same
 `Ntheta = round(5·√2^(step−1))` ladder) while holding the radial grid fixed at
@@ -125,8 +135,18 @@ existing tool:
 ## `plot/plot_convergence_3d.py` — 3-D convergence plot
 
 ```
-python plot/plot_convergence_3d.py <data_dir> [--metric l2|l_inf] [--field FIELD] [--save FILE]
+python plot/plot_convergence_3d.py <data_dir> [--metric l2|l_inf] [--field FIELD]
+                                   [--exclude-surface] [--exclude-outer] [--save FILE]
 ```
+
+`--exclude-surface` drops the r = 1 shell and `--exclude-outer` the outermost
+one. Both exist for the same reason: a shell that is *structurally exact* sits
+flat on the roundoff floor at every resolution, and leaving it in compresses
+ten-plus orders of empty axis into the panel. B_r is exact at r = 1, and under
+a source surface ψ and both tangential components are exact at r = R_ss — so
+the usual pairing is `--exclude-surface` for `grad_r` and `--exclude-outer` for
+`potential` / `tangential`. The O(h²) guide is anchored on the outermost shell
+that actually converges, so an exact shell can never anchor a rate line.
 
 Reads a `run_convergence_3d.sh` directory and draws two panels — error vs
 surface resolution with one line per shell, and error vs shell radius with one
@@ -136,8 +156,16 @@ expose:
 - **on the source surface** (r = 1) the kernel is singular; with singularity
   subtraction the rate is O(h²) on `uniform` and O(h³) on `gauss_legendre`
   (it was O(h) before that correction);
-- **above the surface** the kernel is smooth and the error collapses
-  spectrally, improving further with increasing r.
+- **above the surface** the kernel is smooth, and the rate is set by the
+  *quadrature rule*, not by the kernel: the two midpoint rules (`uniform`,
+  `uniform_cos_theta`) both give a clean O(h²) on every shell, while
+  `gauss_legendre` collapses to roundoff. Measured on PFSS dipole,
+  N = 25538, B_r at r = 1.64: 7.5e-5 (`uniform_cos_theta`), 3.2e-5
+  (`uniform`), 1.4e-15 (`gauss_legendre`).
+
+> Do not read `uniform` vs `uniform_cos_theta` agreement as evidence that the
+> grid is irrelevant — they agree because both are second-order rules. Only
+> `gauss_legendre` separates quadrature order from the rest of the solver.
 
 > Outer-shell floors are machine roundoff (~2·10⁻¹⁷), not print artefacts — the
 > CSV carries full `max_digits10` precision. **Both** grids get there; what

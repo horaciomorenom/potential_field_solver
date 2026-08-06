@@ -1,0 +1,28 @@
+# PFSS on a log-r shell grid, CR2077, on the magnetogram's NATIVE grid.
+#
+# Companion to namelist_pfss_fieldlines.txt: same boundary data, same kernel,
+# but instead of tracing it evaluates B on a stack of spherical shells so the
+# field itself can be compared point-by-point against a finite-difference PFSS
+# code (pfsspy). See notes/pfss_cr2077_run.md.
+#
+# The shells are uniform in log r, which is how pfsspy meshes radially
+# (rho = log r on [0, log R_ss], nrho intervals). With r_max = R_ss = 2.5 and
+# n_radial = 25 these 25 shells land exactly on every 5th node of pfsspy's
+# nrho = 120 grid -- so the comparison carries no radial interpolation error.
+#
+# 25 shells x 64800 surface points = 1.62M targets, each an O(N) boundary
+# integral with the PFSS correction series. Budget ~10 min on 12 threads.
+source_surface_radius 2.5
+
+magnetogram_file initial_data/cr2077.gz
+remove_monopole true
+
+n_radial 25
+r_max 2.5
+radial_grid_type log
+
+# No potential solve: b_field evaluates B directly from the differentiated
+# kernel at every shell node.
+modules magnetogram radial_grid b_field output
+
+output_file outputs/solver/shells_pfss_cr2077.csv

@@ -128,6 +128,13 @@ def main():
                         "converge at all -- it is exact at every resolution), "
                         "so plotting it alongside them compresses the scale "
                         "and mixes two stories")
+    p.add_argument("--exclude-outer", action="store_true",
+                   help="Drop the outermost shell. Under a source surface it "
+                        "sits at r = R_ss, where psi and both tangential "
+                        "components vanish identically (M_l(R_ss) = 0 term by "
+                        "term) -- so for those fields it is flat on the "
+                        "roundoff floor at every resolution and, like the "
+                        "surface shell for B_r, only compresses the scale")
     add_save_arg(p)
     args = p.parse_args()
 
@@ -143,6 +150,10 @@ def main():
         if not shells:
             raise SystemExit("--exclude-surface left no shells to plot: this "
                              "run has only the r = 1 surface.")
+    if args.exclude_outer:
+        if len(shells) < 2:
+            raise SystemExit("--exclude-outer would leave no shells to plot.")
+        shells = shells[:-1]
     metric = args.metric
     sym = field_symbol(args.field)
 
@@ -169,16 +180,19 @@ def main():
                         linewidth=1.1, zorder=5,
                         label=rf"$r=1$ (surface)")
 
-    # First-order guide anchored on the surface shell, the only one expected
-    # to follow an algebraic rate -- and only when it converges at all. B_r on
-    # the surface is exact to roundoff (the radial part of grad_t G vanishes
-    # identically there), so a slope guide beside a flat machine-precision line
-    # would imply a rate that does not exist.
-    surf = shells[0]
-    ns0 = np.array([r["n"] for r in surf["results"]], dtype=float)
-    err0 = np.array([r[metric] for r in surf["results"]], dtype=float)
-    if not args.exclude_surface and ns0.size and err0.max() > 1e-12:
-        add_reference_slope(ax_n, ns0, err0[0], -0.5, label=r"$O(N^{-1/2})$")
+    # Second-order guide. h ~ N^(-1/2) on a quasi-uniform surface grid, so
+    # O(h^2) is a slope of -1 in N. It is anchored on the outermost shell that
+    # actually converges: the shells that are structurally exact (B_r at r = 1,
+    # and psi/B_tan at r = R_ss) sit flat on the roundoff floor, and anchoring a
+    # rate guide to one of those would imply a rate that does not exist.
+    converging = [sh for sh in shells
+                  if max(r[metric] for r in sh["results"]) > 1e-12]
+    if converging:
+        ref = converging[-1]
+        ns0 = np.array([r["n"] for r in ref["results"]], dtype=float)
+        err0 = np.array([r[metric] for r in ref["results"]], dtype=float)
+        if ns0.size:
+            add_reference_slope(ax_n, ns0, err0[0], -1.0, label=r"$O(h^2)$")
 
     _roundoff_guide(ax_n, shells, metric)
 
@@ -186,8 +200,11 @@ def main():
     ax_n.set_ylabel(f"{METRIC_LABEL[metric]} error in {sym}")
     ax_n.set_title("Convergence per shell")
     ax_n.grid(True, which="both", linewidth=0.4, alpha=0.5)
-    # Upper right: the curves sweep top-left to bottom-right, leaving it clear.
-    ax_n.legend(fontsize=6, ncol=2, framealpha=0.9, loc="upper right")
+    # The legend goes below the figure rather than inside the axes. An O(h^2)
+    # family only spans a couple of decades over the resolution ladder, so the
+    # curves occupy a wide diagonal band and every in-axes corner ends up
+    # overlapping something -- "upper right" was clear only for the steeper
+    # superalgebraic cases.
 
     # ---- right panel: error vs radius at each resolution -------------------
     # N is a magnitude, not an identity, and there are a dozen of them -- a
@@ -223,9 +240,18 @@ def main():
     bits = [b for b in (bc, grid) if b]
     if args.exclude_surface:
         bits.append("off-surface shells only")
+    if args.exclude_outer:
+        bits.append("outermost shell excluded")
     fig.suptitle(f"3-D convergence of {sym}"
                  + (f" — {', '.join(bits)}" if bits else ""))
-    fig.tight_layout()
+
+    handles, labels = ax_n.get_legend_handles_labels()
+    ncol = min(6, max(1, len(handles)))
+    fig.legend(handles, labels, fontsize=6, ncol=ncol, frameon=False,
+               loc="lower center", bbox_to_anchor=(0.5, 0.0))
+    # Reserve the strip the legend occupies; one row per ncol-group of entries.
+    nrows = int(np.ceil(len(handles) / ncol))
+    fig.tight_layout(rect=(0.0, 0.03 + 0.035 * nrows, 1.0, 1.0))
 
     # ---- console table -----------------------------------------------------
     hdr_steps = [r["tag"] for r in shells[0]["results"]]

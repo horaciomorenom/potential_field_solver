@@ -45,7 +45,7 @@ Every run is controlled by a plain-text namelist. Lines starting with `#` are co
 | `icos_levels` | int | 3 | Icosahedral refinement levels (see below) |
 | `n_radial` | int | 1 | Number of spherical shells (see *Radial grid*). `1` = surface-only solve |
 | `r_max` | double | 1.0 | Radius of the outermost shell; the innermost is always r = 1 |
-| `radial_grid_type` | string | `uniform` | Radial spacing. Only `uniform` is implemented |
+| `radial_grid_type` | string | `uniform` | Radial spacing: `uniform` in r, or `log` (uniform in log r, matching finite-difference PFSS meshes) |
 | `source_surface_radius` | double | `0` | PFSS source surface R_ss. `0` = open kernel (ψ→0 at infinity). Requires `r_max ≤ R_ss` |
 | `boundary_conditions` | string | `dipole` | Boundary condition type (see below) |
 | `tolerance` | double | 1e-6 | Solver convergence tolerance |
@@ -252,10 +252,19 @@ Extends the solve from the unit sphere to a stack of spherical shells. Nodes are
 placed **on** the surface:
 
 ```
-r_k = 1 + k·dr,   dr = (r_max − 1)/(n_radial − 1),   k = 0 … n_radial−1
+uniform:  r_k = 1 + k·dr,      dr   = (r_max − 1)/(n_radial − 1)
+log:      r_k = exp(k·dρ),     dρ   = log(r_max)/(n_radial − 1)
+
+k = 0 … n_radial−1
 ```
 
-so shell 0 sits exactly at r = 1 and reproduces the surface-only solve
+Both run from r = 1 to r_max. `log` is there to line up with
+finite-difference PFSS codes, which mesh in log r: pfsspy's radial grid is
+ρ = log r uniform on [0, log R_ss], so `r_max R_ss` with `n_radial nrho+1`
+puts these shells exactly on its radial nodes (and any `n_radial` with
+`n_radial − 1` dividing `nrho` lands on a subset of them, also exactly).
+
+Either way shell 0 sits exactly at r = 1 and reproduces the surface-only solve
 byte-for-byte, self-interaction term included. With `n_radial 1` (the default)
 nothing changes anywhere in the pipeline.
 
@@ -274,7 +283,9 @@ Only the evaluation points move outward; the sources, the boundary data
 > That band is handled by singularity subtraction in the `potential` module
 > (see below), so **there is no restriction on dr**. Before that correction
 > existed the error there grew like h²/(r − 1) and reached O(10) at
-> (r−1)/h ≈ 10⁻³; it is now flat across the band.
+> (r−1)/h ≈ 10⁻³; it is now flat across the band. `b_field` and
+> `fieldline_trace` subtract at every radius, so for them there is no band at
+> all and nothing special happens at r − 1 = h.
 >
 > Placing many shells inside r − 1 < h is still of little value — they carry
 > nearly the same information — but that is an efficiency remark, not an
@@ -311,9 +322,12 @@ lifts the surface rate from O(h) to O(h²): the plain punctured quadrature of th
 2/R singularity is only first order, and it is the near *neighbours*, not the
 self cell, that dominate.
 
-> **Applied when `r_t − 1 < h`**, with `h = √(4π/N)` the mean surface point
-> spacing — i.e. on the source surface and through the near-field band.
-> **Not applied for `r_t − 1 ≥ h`.**
+> **In the `potential` module, applied when `r_t − 1 < h`**, with `h = √(4π/N)`
+> the mean surface point spacing — i.e. on the source surface and through the
+> near-field band. **Not applied for `r_t − 1 ≥ h`.**
+>
+> **This band restriction is scalar-only.** `b_field` and `fieldline_trace`
+> subtract at *every* radius — see *Why the band is scalar-only* below.
 
 The restriction is not conservatism, it is measured. Farther out the correction
 *hurts*: the constant-density sum is itself poorly resolved at moderate radius
@@ -327,6 +341,40 @@ crossover sits at `r_t − 1 ≈ h` and scales with the grid:
 | subtracted | 2.0e-4 | 2.2e-4 | 2.2e-4 | 2.2e-4 |
 
 so subtraction wins ~20× below h and loses ~10× above it.
+
+#### Why the band is scalar-only
+
+The table above is for **ψ**. Applying the same cutoff to **B** was a bug, and
+an expensive one. The two kernels differ in the strength of their near
+singularity, and therefore in what plain quadrature does to them:
+
+| | scalar `G` | vector `∇_t G` |
+|---|---|---|
+| leading singularity | `2/R` | tangential part `2/R²` (Cauchy) |
+| nearest-source term, no subtraction | `g·(2/h)·h² = O(h)` | `g·(2/h²)·h² = O(1)` |
+| plain quadrature near `r − 1 ≈ h` | benign, converges | **does not converge** |
+
+For B the nearest-source term does not shrink under refinement, so the plain
+branch is erratic rather than merely less accurate — and the exact vector moment
+`∫∇_t G dS = −(4π/r³)x` is smooth and exact at *every* radius, so the mechanism
+that makes subtraction lose for ψ has no analogue. Measured (uniform,
+N = 12800, PFSS R_ss = 2.5, dipole; L2 of B_r against the analytic field):
+
+| (r−1)/h | 0.8 | 1.2 | 1.6 | 6.0 | 16.0 | 32.0 | 47.9 (= R_ss) |
+|---|---|---|---|---|---|---|---|
+| band-restricted | 2.7e-5 | 7.6e-3 | 1.8e-3 | 2.9e-4 | 8.9e-5 | 3.6e-5 | 2.2e-5 |
+| unconditional | 2.7e-5 | **1.1e-5** | **5.9e-6** | **7.9e-6** | **7.5e-6** | **4.7e-6** | **3.0e-6** |
+| gain | 1× | **700×** | 303× | 37× | 12× | 7.2× |
+
+Subtraction is never worse anywhere in the domain, still 7× better at the source
+surface 48 spacings out, and converges at O(h²) at every radius. The cutoff also
+made **B discontinuous across `r = 1 + h`** — a 700× jump growing like `1/h`
+with resolution, landing exactly where a pfsspy-matched radial grid puts its
+first shell (`nrho = 60` → `r₁ = 1.0154` vs `1 + h = 1.0139` at N = 64800) and
+where `fieldline_trace` seeds by default (`r_seed = 1 + h`).
+
+So `use_subtraction()` in `greens.hpp` is used by `potential` alone; `eval_B`
+takes no `h` argument at all.
 
 **There is no self-interaction term.** Where subtraction is active the j = i
 contribution is `(B_r[i] − B_r[i]) = 0`; where it is inactive the target is more
@@ -547,8 +595,10 @@ Cost is O(n_radial · N²), the same shape as the potential solve, at roughly
 
 #### On the source surface (r = 1)
 
-Shell 0 is the delicate case, and the near-band singularity subtraction that
-`potential` uses carries over to it unchanged, for three reasons:
+Shell 0 is the delicate case, and the same locally-constant-density singularity
+subtraction that `potential` uses carries over to it unchanged, for three
+reasons (`b_field` applies that subtraction on every shell, not only this one —
+see *Why the band is scalar-only* above):
 
 1. The target coincides with one source, where ∇_tG is singular. That term is
    skipped; its true subtracted value (g_i − g_i)∇G is zero anyway, and it
@@ -561,8 +611,8 @@ Shell 0 is the delicate case, and the near-band singularity subtraction that
 3. Subtraction is mandatory here rather than optional: the tangential part of
    the leading −2d/R³ singularity is a Cauchy kernel of size 2/R², divergent
    under plain quadrature, and the O(R) factor (g_j − g_i) is what tames it to
-   an integrable ~1/R. `use_subtraction(1, h)` is true for every h > 0, so the
-   existing band predicate already selects it.
+   an integrable ~1/R. That the same subtraction turns out to help at *every*
+   radius is a strengthening of this argument, not a separate one.
 
 A pleasant consequence: **B_r on shell 0 is exact to machine precision.** The
 radial component of ∇_tG vanishes *identically* for a source and target both on
@@ -589,10 +639,19 @@ Relative L2 error of the full B vector, y43 on `uniform`, r_max = 2.5:
 | 1.643 | 41.0 | 3.7e-10 | 1.4e-12 | 9.2e-15 |
 | 2.500 | 95.8 | 1.5e-10 | 5.8e-13 | 8.7e-15 |
 
+> ⚠ **These four rows predate the unconditional-subtraction change and have not
+> been re-measured.** Off-surface values can only improve (subtraction is never
+> worse — see the gain table above), but the numbers are no longer the ones the
+> code produces. They also sit in unexplained tension with a later measurement:
+> dipole under PFSS on this same `uniform` grid converges at a clean **O(h²)**
+> off the surface, nowhere near the superalgebraic decay tabulated here. Whether
+> the difference is y43-vs-dipole or open-vs-PFSS is **open** — one open-kernel
+> y43 run would settle it.
+
 The approach to the surface is exponential in (r−1)/h — at N = 12800 the
-relative error is 1.6e-4 at 2h, 1.6e-6 at 3h and 2.0e-8 at 4h, with a local
-bump at exactly (r−1)/h = 1 where the subtraction band ends, mirroring the
-scalar solver's measured crossover.
+relative error is 1.6e-4 at 2h, 1.6e-6 at 3h and 2.0e-8 at 4h. The local bump
+that used to sit at exactly (r−1)/h = 1, where the subtraction band ended, is
+gone: `b_field` no longer has a band.
 
 `plots/convergence_3d_br.png` shows this for B_r across the full ladder
 (N = 50 … 102152, 8 shells):
@@ -730,9 +789,12 @@ B(x) = −1/(4π) Σ_j grad_r[j] ∇_t G(x_j, x) areas[j]
 
 so the only state it needs is the surface sources `x y z areas grad_r` — it
 runs directly after a grid + boundary-data module, with no `potential` solve.
-In the near band r − 1 < h the same locally-constant-density singularity
-subtraction as the potential solve is applied, using the exact vector moment
-∫ ∇_t G dS = −(4π/r³) x anchored at the nearest source point.
+At **every** radius the same locally-constant-density singularity subtraction as
+the potential solve is applied, using the exact vector moment
+∫ ∇_t G dS = −(4π/r³) x anchored at the nearest source point. Unlike the scalar
+solve it is not restricted to a near band — that restriction made B
+discontinuous across r = 1 + h, which is exactly the default seed radius (see
+*Why the band is scalar-only*).
 
 Lines follow dx/ds = ±B/|B| (fixed-step RK4, arc-length parametrised), traced
 in both directions from each seed and concatenated so s = 0 at the seed. A

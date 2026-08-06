@@ -105,8 +105,13 @@ inline void green_function_gradient(double xs, double ys, double zs, double xt,
 // Near-field band for singularity subtraction: r_t - 1 < h, with
 // h = sqrt(4*pi/N) the mean surface point spacing. See the derivation and the
 // measured crossover in potential_module.cpp -- farther out than h the
-// subtraction HURTS, so both the potential solve and the field-line tracer
-// restrict it to this band.
+// subtraction HURTS, so the SCALAR potential solve restricts it to this band.
+//
+// This is scalar-only. The vector field (eval_B in field_eval.hpp) subtracts
+// unconditionally: its exact moment is smooth at every radius, so the
+// mechanism behind this crossover has no analogue there and subtraction never
+// loses. Do not reuse this predicate for B -- doing so cost a 700x error jump
+// across r = 1 + h. See field_eval.hpp for the measurements.
 // ---------------------------------------------------------------------------
 inline bool use_subtraction(double rt, double h) { return (rt - 1.0) < h; }
 

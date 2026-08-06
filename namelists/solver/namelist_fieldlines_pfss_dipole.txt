@@ -1,0 +1,25 @@
+# PFSS dipole field lines from a uniform theta x phi seed grid.
+#
+# Analytic axial dipole boundary data (B_r = 2 cos theta), domain closed at
+# R_ss = 2.5. No potential solve is needed: the tracer evaluates B = -grad(Psi)
+# directly from the boundary integral's target gradient.
+#
+# The exact PFSS dipole puts the last closed line at
+# sin^2(theta) = 3 R_ss^2 r / (2 R_ss^3 + r^3), i.e. theta ~ 51.2 deg at the
+# auto seed radius r = 1 + h, so the open/closed split is a known answer.
+point_count 3200
+grid_type uniform
+boundary_conditions dipole
+source_surface_radius 2.5
+
+modules latlon_grid boundary_conds fieldline_trace output
+
+# Seeds: uniform theta x phi grid just above the surface (radius/step/end
+# radius default to their auto values derived from h = sqrt(4*pi/N)).
+fieldline_seed_mode grid
+fieldline_n_theta 16
+fieldline_n_phi 16
+fieldline_r_max 2.5
+
+fieldline_output_file outputs/solver/fieldlines_pfss_dipole.csv
+output_file outputs/solver/results_pfss_dipole_surface.csv

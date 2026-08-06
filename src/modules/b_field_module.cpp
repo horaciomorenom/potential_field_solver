@@ -50,16 +50,12 @@ void BFieldModule::execute(const RunConfig &cfg, SimState &state) {
   const int n_radial = state.n_radial;
   const int n_targets = n_radial * N;
 
-  // Mean surface point spacing, as in potential_module: sets the width of the
-  // near-field band in which eval_B applies singularity subtraction.
-  const double h = std::sqrt(4.0 * M_PI / N);
-
   state.b_r.assign(static_cast<std::size_t>(n_targets), 0.0);
   state.b_theta.assign(static_cast<std::size_t>(n_targets), 0.0);
   state.b_phi.assign(static_cast<std::size_t>(n_targets), 0.0);
 
 #pragma omp parallel for schedule(static) default(none)                        \
-    shared(N, n_targets, h, rss, state)
+    shared(N, n_targets, rss, state)
   for (int t = 0; t < n_targets; ++t) {
     // Inverse of idx3(k, i, N): the flattening is shell-major.
     const int k = t / N; // shell index
@@ -70,7 +66,7 @@ void BFieldModule::execute(const RunConfig &cfg, SimState &state) {
     const double rk = state.radii[k];
 
     double Bx, By, Bz;
-    eval_B(state, h, rss, rk * ux, rk * uy, rk * uz, Bx, By, Bz);
+    eval_B(state, rss, rk * ux, rk * uy, rk * uz, Bx, By, Bz);
 
     // Spherical unit vectors at the target direction. Same construction as the
     // old tangential_field module, including the pole fallback: at sin(theta)

@@ -1,0 +1,32 @@
+# PFSS field-line tracing on CR2077, interpolated onto a GAUSS-LEGENDRE grid.
+#
+# The companion run (namelist_pfss_fieldlines.txt) uses the magnetogram's own
+# CEA pixels as quadrature nodes: uniform in sine-latitude, equal area, exact
+# to second order. This one instead builds a Gauss-Legendre grid of the same
+# size and bilinearly interpolates B_r onto it, so the quadrature is exact to
+# spherical-harmonic degree 2*Ntheta-1 but the boundary data has been resampled
+# and is therefore smoothed. The comparison is between those two errors.
+#
+# point_count 64800 -> Ntheta = round(sqrt(64800/2)) = 180, Nphi = 360, i.e.
+# the same 180 x 360 as the FITS image, so the resampling is node-for-node in
+# count and only the node POSITIONS in cos(theta) differ (GL roots vs cell
+# centres).
+point_count 64800
+grid_type gauss_legendre
+
+source_surface_radius 2.5
+
+magnetogram_file initial_data/cr2077.gz
+interp_method bilinear
+remove_monopole true
+
+modules latlon_grid magnetogram_interp fieldline_trace output
+
+# Flux seeding: the 200 strongest |B_r|*A points. These land on GL nodes, so
+# they are NOT the same 200 points as the native-grid run -- only the uniform
+# block (the _grid namelist) is seed-identical across runs.
+fieldline_seed_mode flux
+fieldline_n_seeds 200
+
+fieldline_output_file outputs/solver/fieldlines_pfss_gl_cr2077.csv
+output_file outputs/solver/results_pfss_gl_cr2077_surface.csv

@@ -1,0 +1,23 @@
+# PFSS dipole field lines seeded ONLY on the meridional plane.
+#
+# Same physics as namelist_fieldlines_pfss_dipole.txt (analytic axial dipole,
+# B_r = 2 cos theta, domain closed at R_ss = 2.5), but the seed grid is
+# collapsed to fieldline_n_phi 2 -> phi = 0 and phi = pi, i.e. the two halves
+# of a single meridional plane. phi is conserved along a dipole line to
+# machine precision, so every traced line stays in that plane and the whole
+# seed budget goes into resolving theta.
+point_count 3200
+grid_type uniform
+boundary_conditions dipole
+source_surface_radius 2.5
+
+modules latlon_grid boundary_conds fieldline_trace output
+
+# 90 x 2 = 180 lines, all in the x-z plane; 2 deg seed spacing in colatitude.
+fieldline_seed_mode grid
+fieldline_n_theta 90
+fieldline_n_phi 2
+fieldline_r_max 2.5
+
+fieldline_output_file outputs/solver/fieldlines_pfss_dipole_slice.csv
+output_file outputs/solver/results_pfss_dipole_slice_surface.csv

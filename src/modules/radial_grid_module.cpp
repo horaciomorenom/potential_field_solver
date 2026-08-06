@@ -1,11 +1,25 @@
 #include "modules/radial_grid_module.hpp"
 #include "greens.hpp"
+#include <cmath>
 #include <stdexcept>
 
 // ---------------------------------------------------------------------------
-// RadialGridModule: uniform, node-centred radial grid of spherical shells.
+// RadialGridModule: node-centred radial grid of spherical shells, uniform in
+// r or in log r.
 //
-//   r_k = 1 + k*dr,   dr = (r_max - 1) / (n_radial - 1),   k = 0 .. n_radial-1
+//   uniform:  r_k = 1 + k*dr,        dr   = (r_max - 1) / (n_radial - 1)
+//   log:      r_k = exp(k*drho),     drho = log(r_max) / (n_radial - 1)
+//
+// with k = 0 .. n_radial-1 in both cases, so both start at r = 1 and end at
+// r_max exactly.
+//
+// The log grid exists to compare against finite-difference PFSS codes, which
+// mesh in log r because the field decays as a power of r: pfsspy's radial grid
+// is rho = log(r) uniform on [0, log(R_ss)]. Setting r_max = R_ss and
+// n_radial = nrho + 1 puts this solver's shells exactly on that code's radial
+// nodes, so a comparison there carries no radial interpolation error. A
+// coarser match is available whenever (n_radial - 1) divides nrho: n_radial =
+// 25 against nrho = 120 lands on every 5th node, again exactly.
 //
 // Shell 0 lands exactly on the source surface r = 1, where the singular
 // self-interaction term of the boundary integral is known analytically, so the
@@ -64,9 +78,10 @@ void RadialGridModule::execute(const RunConfig &cfg, SimState &state) {
           " terms. Physical source surfaces are 1.5 to 3.5.");
   }
 
-  if (cfg.radial_grid_type != "uniform")
+  if (cfg.radial_grid_type != "uniform" && cfg.radial_grid_type != "log")
     throw std::runtime_error("RadialGridModule: unknown radial_grid_type: " +
-                             cfg.radial_grid_type + ". Supported: 'uniform'.");
+                             cfg.radial_grid_type +
+                             ". Supported: 'uniform', 'log'.");
 
   const int n_surface = state.point_count;
   const int n_radial = cfg.n_radial;
@@ -76,9 +91,19 @@ void RadialGridModule::execute(const RunConfig &cfg, SimState &state) {
   state.radii.assign(n_radial, 1.0);
 
   if (n_radial > 1) {
-    const double dr = (cfg.r_max - 1.0) / (n_radial - 1);
-    for (int k = 0; k < n_radial; ++k)
-      state.radii[k] = 1.0 + k * dr;
+    if (cfg.radial_grid_type == "log") {
+      // Uniform in rho = log(r). The last shell is set from r_max directly
+      // rather than from exp((n-1)*drho) so the top of the domain is exact --
+      // it is compared against r_max (and against R_ss) elsewhere.
+      const double drho = std::log(cfg.r_max) / (n_radial - 1);
+      for (int k = 0; k < n_radial; ++k)
+        state.radii[k] = std::exp(k * drho);
+      state.radii[n_radial - 1] = cfg.r_max;
+    } else {
+      const double dr = (cfg.r_max - 1.0) / (n_radial - 1);
+      for (int k = 0; k < n_radial; ++k)
+        state.radii[k] = 1.0 + k * dr;
+    }
   }
 
   // Grow the potential to the full 3-D size. Shell 0 keeps the first n_surface

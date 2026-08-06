@@ -15,9 +15,10 @@
 // arbitrary trace points) and the b_field module (every target of the 3-D
 // grid, including the r = 1 surface shell).
 //
-// NEAR BAND (r_t - 1 < h). The same locally-constant-density subtraction as the
-// potential solve is applied, anchored at the nearest source i* (argmin R,
-// found inside the same O(N) loop) and using the exact vector moment
+// SUBTRACTION IS UNCONDITIONAL HERE. The same locally-constant-density
+// subtraction as the potential solve is applied at every radius -- not only in
+// a near band -- anchored at the nearest source i* (argmin R, found inside the
+// same O(N) loop) and using the exact vector moment
 // integral grad_t G dS = -(4*pi/r_t^3) x_t from greens.hpp:
 //
 //   sum_{j != i*} (g_j - g_i*) gradG_j A_j  +  g_i* * moment
@@ -46,8 +47,9 @@
 //     leading singularity -2d/R^3 splits into a radial part (d . r_hat = R^2/2,
 //     a benign 1/R) and a tangential part of size 2/R^2 -- a Cauchy kernel,
 //     divergent under plain quadrature. The (g_j - g_i) factor is O(R) and
-//     tames it to an integrable ~1/R. use_subtraction(1, h) is true for every
-//     h > 0, so the existing band predicate already selects it.
+//     tames it to an integrable ~1/R. That the same subtraction turns out to
+//     help at every radius (see below) is a strengthening of this argument,
+//     not a separate one.
 //
 // Two consequences worth knowing when reading shell-0 output: the moment is
 // purely radial, so tangentially
@@ -66,8 +68,8 @@
 // be tagged KOKKOS_INLINE_FUNCTION as-is during the Kokkos port, like the
 // kernels in greens.hpp.
 // ---------------------------------------------------------------------------
-inline void eval_B(const SimState &state, double h, double rss, double xt,
-                   double yt, double zt, double &Bx, double &By, double &Bz) {
+inline void eval_B(const SimState &state, double rss, double xt, double yt,
+                   double zt, double &Bx, double &By, double &Bz) {
   const int N = state.n_surface;
   const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
 
@@ -90,7 +92,25 @@ inline void eval_B(const SimState &state, double h, double rss, double xt,
     return;
   }
 
-  const bool subtract = use_subtraction(rt, h);
+  // Subtraction is applied at EVERY radius -- there is no near-field band here.
+  //
+  // The scalar solve restricts it to r_t - 1 < h because farther out the
+  // constant-density sum is itself poorly resolved while the oscillatory B_r of
+  // the plain sum lets aliasing cancel. That argument is specific to the scalar
+  // kernel. For the vector kernel the exact moment is smooth and exact at every
+  // radius, so the mechanism has no analogue and subtraction never loses.
+  //
+  // Measured (uniform, N = 12800, PFSS R_ss = 2.5, dipole; L2 of B_r against
+  // the analytic field), subtracted vs plain:
+  //
+  //   (r-1)/h    1.2     1.6     6.0    16.0    32.0    47.9 (= R_ss)
+  //   gain       700x    303x     37x     12x    7.8x    7.2x
+  //
+  // never worse anywhere, and O(h^2) at every radius. Restricting it to the
+  // band also made B discontinuous across r = 1 + h -- a 700x jump in B_r,
+  // growing like 1/h with resolution, sitting exactly where a pfsspy-matched
+  // radial grid puts its first shell and where the tracer seeds by default.
+  constexpr bool subtract = true;
 
   // PFSS correction coefficients, built once per call (O(L)) and reused across
   // the O(N) source loop. Inactive and free when rss <= 0. The tracer calls

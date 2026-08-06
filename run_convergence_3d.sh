@@ -3,12 +3,18 @@
 # (radial x surface) grid, using the Y_4^3 spherical harmonic as ground truth.
 #
 # Usage:
-#   ./run_convergence_3d.sh <max_steps> [output_dir] [grid_type]
+#   ./run_convergence_3d.sh <max_steps> [output_dir] [grid_type] [bc] [r_ss]
 #
 # Arguments:
 #   max_steps   number of surface-resolution levels to run (required)
 #   output_dir  directory for CSV output (default: outputs/convergence_data_3d)
 #   grid_type   "uniform" or "uniform_cos_theta" (default: uniform)
+#   bc          boundary_conditions override (default: whatever the namelists
+#               specify, i.e. y43). Must be one the exact modules support:
+#               dipole, tilted_dipole, y43 -- shifted_dipole has no closed form
+#               under a source surface.
+#   r_ss        source_surface_radius override (default: unset = open kernel).
+#               Requires r_max <= r_ss; radial_grid enforces this.
 #
 # The surface resolution is refined exactly as in run_convergence_latlon.sh
 # (Ntheta = round(5*sqrt(2)^(step-1)), N = 2*Ntheta^2), while the radial grid
@@ -43,6 +49,8 @@ fi
 MAX_STEPS=$1
 OUT_DIR=${2:-"outputs/convergence_data_3d"}
 GRID_TYPE=${3:-"uniform"}
+BC_OVERRIDE=${4:-}
+RSS=${5:-}
 
 # ---------------------------------------------------------------------------
 # Paths (all relative to the directory containing this script)
@@ -72,7 +80,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 # ---------------------------------------------------------------------------
 # Radial grid parameters come from the namelists and must agree between them
 # ---------------------------------------------------------------------------
-BC=$(awk '/^boundary_conditions /{print $2}' "$NL_RECON")
+BC=${BC_OVERRIDE:-$(awk '/^boundary_conditions /{print $2}' "$NL_RECON")}
 N_RADIAL=$(awk '/^n_radial /{print $2}' "$NL_RECON")
 R_MAX=$(awk '/^r_max /{print $2}' "$NL_RECON")
 
@@ -90,6 +98,11 @@ echo "Output:      $OUT_DIR"
 echo "Steps:       1 .. $MAX_STEPS"
 echo "Grid type:   $GRID_TYPE"
 echo "Boundary:    $BC"
+if [[ -n "$RSS" ]]; then
+    echo "Kernel:      PFSS, R_ss=$RSS"
+else
+    echo "Kernel:      open (psi -> 0 at infinity)"
+fi
 echo "Radial grid: n_radial=$N_RADIAL  r_max=$R_MAX"
 echo ""
 
@@ -106,6 +119,7 @@ print(1.0 if n == 1 else 1.0 + k * (rmax - 1.0) / (n - 1))")
 grid_type $GRID_TYPE
 steps $MAX_STEPS
 boundary_conditions ${BC:-y43}
+source_surface_radius ${RSS:-0}
 radius $r
 shell $k
 EOF
@@ -115,6 +129,7 @@ cat > "$OUT_DIR/run_info.txt" << EOF
 grid_type $GRID_TYPE
 steps $MAX_STEPS
 boundary_conditions ${BC:-y43}
+source_surface_radius ${RSS:-0}
 n_radial $N_RADIAL
 r_max $R_MAX
 EOF
@@ -136,8 +151,17 @@ print(ntheta, 2 * ntheta * ntheta)
         [[ $kind == recon ]] && nl="$NL_RECON" || nl="$NL_EXACT"
         sed -e "s/^point_count .*/point_count $n_pts/" \
             -e "s/^grid_type .*/grid_type $GRID_TYPE/" \
+            -e "s/^boundary_conditions .*/boundary_conditions $BC/" \
+            -e "/^source_surface_radius /d" \
             -e "s|^output_file .*|output_file $TMP_DIR/${kind}_${step}.csv|" \
             "$nl" > "$TMP_DIR/nl_${kind}_${step}.txt"
+
+        # The key is absent from the base namelists (they are open-kernel), so
+        # it is appended rather than substituted; the delete above keeps this
+        # idempotent if that ever changes.
+        if [[ -n "$RSS" ]]; then
+            echo "source_surface_radius $RSS" >> "$TMP_DIR/nl_${kind}_${step}.txt"
+        fi
 
         # No grid-type special casing: b_field differentiates the kernel
         # analytically, so it runs on Gauss-Legendre nodes too. The

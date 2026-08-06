@@ -49,10 +49,31 @@ python plot/plot_convergence_3d.py outputs/convergence_data_3d --field grad_r \
 python plot/plot_convergence_3d.py outputs/convergence_data_3d \
        --field tangential --exclude-surface
 
+# drop a structurally exact shell so it does not compress the scale:
+#   B_r      is exact at r = 1      -> --exclude-surface
+#   psi/Btan are exact at r = R_ss  -> --exclude-outer   (source-surface runs)
+python plot/plot_convergence_3d.py outputs/conv3d_pfss_dipole --field grad_r \
+       --exclude-surface
+python plot/plot_convergence_3d.py outputs/conv3d_pfss_dipole --field tangential \
+       --exclude-surface --exclude-outer
+
 # magnetic field lines from the fieldline_trace module (colour: status | bmag | line)
 python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv
 python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv \
        --surface outputs/solver/results_cr2077_surface.csv --color bmag
+
+# name the code that produced B in the title (for figures compared side by side)
+python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv \
+       --source "potential_solver"
+
+# two traces side by side in one figure, shared camera and scale, bare titles
+python plot/plot_fieldlines_pair.py solver.csv pfsspy.csv \
+       --labels "Boundary Integral Solver" "pfsspy" \
+       --surface solver_surface.csv pfsspy_surface.csv --save plots/pair.png
+
+# one run traces one seed mode; merge several into a combined set to plot at once
+python plot/merge_fieldlines.py outputs/solver/fieldlines_mixed.csv \
+       outputs/solver/fieldlines_grid.csv outputs/solver/fieldlines_flux.csv
 ```
 
 `--save` chooses the format from the file extension. **Omit the extension** to

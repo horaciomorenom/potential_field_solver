@@ -17,3 +17,6 @@ data/
 /outputs/convergence_data_3d*/
 /outputs/solver/
 /outputs/exact/
+/outputs/conv3d_pfss_dipole_gl
+/outputs/conv3d_pfss_dipole_ucos
+/outputs/conv3d_pfss_dipole_uniform

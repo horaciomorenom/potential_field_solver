@@ -1,0 +1,29 @@
+# PFSS dipole meridional field lines on a large Gauss-Legendre grid.
+#
+# Same run as namelist_fieldlines_pfss_dipole_slice.txt (analytic axial dipole,
+# R_ss = 2.5, 90 x 2 seeds on the phi = 0 / pi meridian) but with the surface
+# quadrature refined from 3200 uniform points to 51200 Gauss-Legendre points
+# (Ntheta = sqrt(N/2) = 160, Nphi = 320). The seed grid is deliberately
+# unchanged so the two runs differ only in the quadrature.
+#
+# GL is fine here: the tracer's eval_B differentiates the kernel analytically
+# and makes no row-spacing assumption. (The GL/CEA incompatibility only bites
+# magnetogram input, and this case is analytic.)
+#
+# Note the auto seed radius r = 1 + h moves inward with the grid, h = 0.0157
+# instead of 0.0627, so the analytic separatrix footpoint shifts from 51.59 deg
+# to 50.17 deg. That is physics of the seed placement, not a solver change.
+point_count 51200
+grid_type gauss_legendre
+boundary_conditions dipole
+source_surface_radius 2.5
+
+modules latlon_grid boundary_conds fieldline_trace output
+
+fieldline_seed_mode grid
+fieldline_n_theta 90
+fieldline_n_phi 2
+fieldline_r_max 2.5
+
+fieldline_output_file outputs/solver/fieldlines_pfss_dipole_slice_gl.csv
+output_file outputs/solver/results_pfss_dipole_slice_gl_surface.csv

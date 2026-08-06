@@ -49,6 +49,11 @@ def parse_args():
                         "--surface underlay (default: RdBu_r)")
     p.add_argument("--rmax", type=float, default=None,
                    help="Axis half-width (default: from the data)")
+    p.add_argument("--source", default=None, metavar="NAME",
+                   help="Code that produced B, named in the title (e.g. "
+                        "'potential_solver', 'pfsspy'). Two runs of the same "
+                        "seeds differ only by this, so the figures are "
+                        "otherwise indistinguishable.")
     add_save_arg(p)
     return p.parse_args()
 
@@ -198,8 +203,10 @@ def main():
     ax.set_zlabel("z", fontsize=7)
     n_closed = statuses.count("closed")
     n_open = statuses.count("open")
-    ax.set_title(f"{len(lines)} field lines "
-                 f"({n_closed} closed, {n_open} open)")
+    title = f"{len(lines)} field lines ({n_closed} closed, {n_open} open)"
+    if args.source:
+        title = f"B from {args.source}\n" + title
+    ax.set_title(title)
 
     finish(fig, args.save, raster=True)
 
