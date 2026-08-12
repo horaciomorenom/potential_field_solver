@@ -1,0 +1,15 @@
+# Grid parameters
+point_count 40962
+grid_type uniform   # uniform | uniform_cos | icosahedral
+
+
+# Boundary conditions: dipole, tilted_dipole, shifted_dipole, y43
+boundary_conditions y43
+
+# Pipeline modules to run (in order)
+# Available: grid, potential, gradient, output
+modules latlon_grid boundary_conds potential tangential_field output
+
+# Output
+write_output true
+output_file outputs/solver/results_unif_y43.csv

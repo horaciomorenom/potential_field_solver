@@ -1,0 +1,56 @@
+id: 04_fieldline_tracing
+title: "Add magnetic field-line tracing (fieldline_trace module)"
+difficulty: 4  # 1-5; substantial new feature spanning C++ and Python, with an
+               # analytic-derivative insight and a quantitative acceptance test
+
+base_commit: 29b85634274a07e73d17fb240a67cffb82228b4d   # "Fix MagnetogramModule leaving n_surface unset"
+target_commit: 2107ed01cfc002092419915384489b66fde2a9e3 # "Add magnetic field-line tracing (fieldline_trace module)"
+
+languages:
+  - cpp        # C++17
+  - python     # numpy + matplotlib plotting CLI
+  - markdown   # docs.md, plot/plot.md
+  - cmake
+
+files_expected_to_change:
+  new:
+    - src/include/greens.hpp                       # kernel + analytic target gradient (header-only)
+    - src/include/modules/fieldline_module.hpp
+    - src/modules/fieldline_module.cpp             # ~330 lines, the bulk of the task
+    - namelists/solver/namelist_fieldlines_dipole.txt
+    - namelists/solver/namelist_magnetogram_fieldlines.txt
+    - plot/plot_fieldlines.py
+  modified:
+    - src/include/structs.hpp                      # 10 fieldline_* RunConfig fields
+    - src/io_utils.cpp                             # namelist parsing for those keys
+    - src/CMakeLists.txt                           # add the new .cpp
+    - executables/potential_solver.cpp             # factory registration
+    - src/modules/potential_module.cpp             # kernel extracted to greens.hpp
+    - docs.md
+    - plot/plot.md
+
+lines_of_reference_diff:
+  files: 13
+  insertions: 833
+  deletions: 58
+  total: 891
+
+skills_tested:
+  - analytic differentiation of a boundary-integral (Green's function) kernel with respect to the target point
+  - recognising that B must be evaluated exactly rather than finite-differenced from a gridded potential
+  - RK4 integration of an ODE parametrised by arc length (normalising the RHS)
+  - bidirectional streamline tracing and polyline assembly
+  - termination-condition design (footpoint / escape / step budget / null point) and geometric classification
+  - resolution-aware auto-scaled defaults tied to the mean grid spacing h = sqrt(4*pi/N)
+  - reusing an existing singularity-subtraction scheme in vector form (exact vector moment)
+  - refactoring a private static kernel into a shared header without changing numerical output
+  - extending a namelist-driven module pipeline (RunConfig, parser, CMake, factory) per repo conventions
+  - CSV schema design for polyline data plus a companion per-line manifest
+  - OpenMP parallelisation over independent work items with pre-sized output storage
+  - matplotlib 3-D plotting CLI in an existing house style (occlusion against an opaque sphere)
+  - validating numerics against an exact analytic solution (r = L sin^2(theta)) and demonstrating convergence
+
+estimated_human_time: "6-10 h for a domain-familiar researcher (about a day
+  including the dipole validation sweep and the plotting script); the analytic
+  gradient plus its near-band vector moment is the hard half, the pipeline
+  wiring and CLI the routine half."

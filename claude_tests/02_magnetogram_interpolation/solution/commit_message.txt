@@ -1,0 +1,13 @@
+561de9cf37a90c511adf4a0a675665003ac31d20
+Add magnetogram interpolation module with bilinear and conservative methods
+
+Extract shared FITS reading code into fits_utils and add
+MagnetogramInterpModule that interpolates magnetogram data onto a
+pre-existing grid. Supports bilinear interpolation in (phi, cos_theta)
+space and first-order conservative (area-weighted) remapping.
+
+Pipeline usage: icos_grid/latlon_grid → magnetogram_interp → potential
+Controlled by interp_method namelist key (bilinear or conservative).
+
+Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+

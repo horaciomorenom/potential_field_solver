@@ -1,0 +1,29 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug (namelist.txt)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/executables/potential_solver",
+            "args": ["${workspaceFolder}/namelist.txt"],
+            "cwd": "${workspaceFolder}",
+            "MIMode": "lldb",
+            "preLaunchTask": "cmake-build-debug",
+            "stopAtEntry": false,
+            "externalConsole": false
+        },
+        {
+            "name": "Debug (namelist_exact.txt)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/executables/potential_solver",
+            "args": ["${workspaceFolder}/namelist_exact.txt"],
+            "cwd": "${workspaceFolder}",
+            "MIMode": "lldb",
+            "preLaunchTask": "cmake-build-debug",
+            "stopAtEntry": false,
+            "externalConsole": false
+        }
+    ]
+}

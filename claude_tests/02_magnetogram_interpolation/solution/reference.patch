@@ -1,0 +1,550 @@
+diff --git a/executables/potential_solver.cpp b/executables/potential_solver.cpp
+index 6a26f9d..96227d2 100644
+--- a/executables/potential_solver.cpp
++++ b/executables/potential_solver.cpp
+@@ -10,6 +10,7 @@
+ #include "modules/initial_conds_module.hpp"
+ #include "modules/exact_potential_module.hpp"
+ #include "modules/magnetogram_module.hpp"
++#include "modules/magnetogram_interp_module.hpp"
+ 
+ #include <chrono>
+ #include <iostream>
+@@ -37,7 +38,8 @@ static ModuleFactory make_factory() {
+         {"output",          [] { return std::make_unique<OutputModule>(); }},
+         {"initial_conds",   [] { return std::make_unique<InitialCondsModule>(); }},
+         {"exact_potential", [] { return std::make_unique<ExactPotentialModule>(); }},
+-        {"magnetogram",     [] { return std::make_unique<MagnetogramModule>(); }},
++        {"magnetogram",        [] { return std::make_unique<MagnetogramModule>(); }},
++        {"magnetogram_interp", [] { return std::make_unique<MagnetogramInterpModule>(); }},
+         // {"my_module", [] { return std::make_unique<MyModule>(); }},
+     };
+ }
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 44b9843..7e0426e 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -10,6 +10,8 @@ add_library(PotentialFieldSolver
+     modules/initial_conds_module.cpp
+     modules/exact_potential_module.cpp
+     modules/magnetogram_module.cpp
++    modules/magnetogram_interp_module.cpp
++    fits_utils.cpp
+     # Add new module .cpp files here
+ )
+ 
+diff --git a/src/fits_utils.cpp b/src/fits_utils.cpp
+new file mode 100644
+index 0000000..fe207ff
+--- /dev/null
++++ b/src/fits_utils.cpp
+@@ -0,0 +1,121 @@
++#include "fits_utils.hpp"
++#include <cmath>
++#include <cstring>
++#include <stdexcept>
++#include <zlib.h>
++
++// ---------------------------------------------------------------------------
++// Internal helpers
++// ---------------------------------------------------------------------------
++
++static std::vector<char> decompress_gz(const std::string& path) {
++    gzFile gz = gzopen(path.c_str(), "rb");
++    if (!gz)
++        throw std::runtime_error("fits_utils: cannot open " + path);
++
++    std::vector<char> buf;
++    char tmp[8192];
++    int n;
++    while ((n = gzread(gz, tmp, sizeof(tmp))) > 0)
++        buf.insert(buf.end(), tmp, tmp + n);
++    if (n < 0) {
++        gzclose(gz);
++        throw std::runtime_error("fits_utils: zlib read error on " + path);
++    }
++    gzclose(gz);
++    return buf;
++}
++
++static int header_int(const std::vector<char>& data, const char* keyword) {
++    std::string key(keyword);
++    for (size_t off = 0; off + 80 <= data.size(); off += 80) {
++        if (std::strncmp(&data[off], keyword, key.size()) == 0) {
++            const char* eq = static_cast<const char*>(
++                std::memchr(&data[off], '=', 80));
++            if (eq) return std::atoi(eq + 1);
++        }
++    }
++    return 0;
++}
++
++static size_t data_offset(const std::vector<char>& data) {
++    for (size_t off = 0; off + 80 <= data.size(); off += 80) {
++        if (std::strncmp(&data[off], "END", 3) == 0 &&
++            (data[off + 3] == ' ' || off + 3 >= data.size())) {
++            return ((off / 2880) + 1) * 2880;
++        }
++    }
++    throw std::runtime_error("fits_utils: FITS END keyword not found");
++}
++
++static float decode_float_be(const char* p) {
++    float val;
++    std::memcpy(&val, p, 4);
++#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
++    auto* v = reinterpret_cast<unsigned char*>(&val);
++    std::swap(v[0], v[3]);
++    std::swap(v[1], v[2]);
++#endif
++    return val;
++}
++
++static double decode_double_be(const char* p) {
++    double val;
++    std::memcpy(&val, p, 8);
++#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
++    auto* v = reinterpret_cast<unsigned char*>(&val);
++    std::swap(v[0], v[7]);
++    std::swap(v[1], v[6]);
++    std::swap(v[2], v[5]);
++    std::swap(v[3], v[4]);
++#endif
++    return val;
++}
++
++static int16_t decode_int16_be(const char* p) {
++    uint16_t raw = (static_cast<uint16_t>(static_cast<unsigned char>(p[0])) << 8) |
++                    static_cast<uint16_t>(static_cast<unsigned char>(p[1]));
++    return static_cast<int16_t>(raw);
++}
++
++static int32_t decode_int32_be(const char* p) {
++    uint32_t raw = (static_cast<uint32_t>(static_cast<unsigned char>(p[0])) << 24) |
++                   (static_cast<uint32_t>(static_cast<unsigned char>(p[1])) << 16) |
++                   (static_cast<uint32_t>(static_cast<unsigned char>(p[2])) << 8)  |
++                    static_cast<uint32_t>(static_cast<unsigned char>(p[3]));
++    return static_cast<int32_t>(raw);
++}
++
++// ---------------------------------------------------------------------------
++// Public API
++// ---------------------------------------------------------------------------
++
++FitsImage read_fits_gz(const std::string& path) {
++    auto data = decompress_gz(path);
++
++    FitsImage img;
++    img.Nphi   = header_int(data, "NAXIS1");
++    img.Ntheta = header_int(data, "NAXIS2");
++    if (img.Nphi <= 0 || img.Ntheta <= 0)
++        throw std::runtime_error("fits_utils: invalid FITS dimensions");
++
++    const int bitpix    = header_int(data, "BITPIX");
++    const int bpp       = std::abs(bitpix) / 8;
++    const size_t d_off  = data_offset(data);
++    const size_t npix   = static_cast<size_t>(img.Ntheta) * img.Nphi;
++
++    if (data.size() < d_off + npix * bpp)
++        throw std::runtime_error("fits_utils: FITS file too short");
++
++    img.pixels.resize(npix);
++    for (size_t k = 0; k < npix; ++k) {
++        const char* p = &data[d_off + k * bpp];
++        if      (bitpix == -32) img.pixels[k] = decode_float_be(p);
++        else if (bitpix == -64) img.pixels[k] = decode_double_be(p);
++        else if (bitpix ==  16) img.pixels[k] = decode_int16_be(p);
++        else if (bitpix ==  32) img.pixels[k] = decode_int32_be(p);
++        else throw std::runtime_error(
++            "fits_utils: unsupported BITPIX = " + std::to_string(bitpix));
++    }
++    return img;
++}
+diff --git a/src/include/fits_utils.hpp b/src/include/fits_utils.hpp
+new file mode 100644
+index 0000000..9c60f56
+--- /dev/null
++++ b/src/include/fits_utils.hpp
+@@ -0,0 +1,14 @@
++#pragma once
++#include <string>
++#include <vector>
++
++// Parsed FITS image data (2-D, single HDU).
++struct FitsImage {
++    int Nphi   = 0;  // NAXIS1 (columns = longitude)
++    int Ntheta = 0;  // NAXIS2 (rows    = latitude)
++    // Pixel values in FITS row-major order (south-to-north for CEA).
++    std::vector<double> pixels;
++};
++
++// Read a gzipped FITS file and return the image data.
++FitsImage read_fits_gz(const std::string& path);
+diff --git a/src/include/modules/magnetogram_interp_module.hpp b/src/include/modules/magnetogram_interp_module.hpp
+new file mode 100644
+index 0000000..9fd7609
+--- /dev/null
++++ b/src/include/modules/magnetogram_interp_module.hpp
+@@ -0,0 +1,13 @@
++#pragma once
++#include "modules/base_module.hpp"
++
++// Reads a gzipped FITS magnetogram and interpolates B_r onto an existing grid.
++// Requires the grid to be set up first (e.g. by icos_grid or latlon_grid).
++//
++// Supported interp_method values (set in namelist):
++//   "bilinear"      – bilinear interpolation in (phi, cos_theta) space
++//   "conservative"  – first-order area-weighted conservative remapping
++class MagnetogramInterpModule : public SimModule {
++public:
++    void execute(const RunConfig& cfg, SimState& state) override;
++};
+diff --git a/src/include/structs.hpp b/src/include/structs.hpp
+index 78f03f9..3fdd519 100644
+--- a/src/include/structs.hpp
++++ b/src/include/structs.hpp
+@@ -15,6 +15,7 @@ struct RunConfig {
+     bool        write_output   = true;
+     std::string output_file    = "results.csv";
+     std::string magnetogram_file;     // path to gzipped FITS magnetogram
++    std::string interp_method;        // interpolation method: bilinear, conservative
+     std::vector<std::string> modules; // pipeline execution order
+ };
+ 
+diff --git a/src/io_utils.cpp b/src/io_utils.cpp
+index a41e5a6..e4af552 100644
+--- a/src/io_utils.cpp
++++ b/src/io_utils.cpp
+@@ -25,6 +25,7 @@ RunConfig read_namelist(const std::string& filename) {
+         else if (key == "write_output")         { std::string v; ss >> v; cfg.write_output = (v == "true"); }
+         else if (key == "output_file")          { ss >> cfg.output_file; }
+         else if (key == "magnetogram_file")   { ss >> cfg.magnetogram_file; }
++        else if (key == "interp_method")       { ss >> cfg.interp_method; }
+         else if (key == "modules") {
+             std::string mod;
+             while (ss >> mod) cfg.modules.push_back(mod);
+diff --git a/src/modules/magnetogram_interp_module.cpp b/src/modules/magnetogram_interp_module.cpp
+new file mode 100644
+index 0000000..87e4599
+--- /dev/null
++++ b/src/modules/magnetogram_interp_module.cpp
+@@ -0,0 +1,140 @@
++#include "modules/magnetogram_interp_module.hpp"
++#include "fits_utils.hpp"
++#include <cmath>
++#include <stdexcept>
++
++// ---------------------------------------------------------------------------
++// Bilinear interpolation in (phi, cos_theta) space.
++//
++// The source grid (CEA magnetogram) is uniform in these coordinates:
++//   phi_j   = (j + 0.5) * dphi,   j = 0 .. Nphi-1
++//   cos_th_i = -1 + (i + 0.5) * d_cos,  i = 0 .. Ntheta-1  (south-to-north)
++//
++// For a target point (x, y, z) we compute (phi, cos_theta), map to
++// fractional source indices, and bilinearly interpolate the 4 neighbours.
++// Wraps in phi (periodic); clamps in cos_theta.
++// ---------------------------------------------------------------------------
++static void interp_bilinear(const FitsImage& img, SimState& state) {
++    const int Nphi   = img.Nphi;
++    const int Ntheta = img.Ntheta;
++    const double dphi  = 2.0 * M_PI / Nphi;
++    const double d_cos = 2.0 / Ntheta;
++
++    for (int p = 0; p < state.point_count; ++p) {
++        // Target point spherical coordinates
++        double phi = std::atan2(state.y[p], state.x[p]);
++        if (phi < 0.0) phi += 2.0 * M_PI;
++        const double cos_theta = state.z[p];
++        // sin(lat) = cos(theta), CEA rows are uniform in sin(lat)
++        const double sin_lat = cos_theta;
++
++        // Fractional source indices (cell-centred)
++        double fj = phi / dphi - 0.5;
++        double fi = (sin_lat + 1.0) / d_cos - 0.5;
++
++        // Clamp latitude index
++        fi = std::max(0.0, std::min(fi, static_cast<double>(Ntheta - 1)));
++
++        int i0 = static_cast<int>(std::floor(fi));
++        int i1 = i0 + 1;
++        double wi = fi - i0;
++
++        // Clamp row indices
++        i0 = std::max(0, std::min(i0, Ntheta - 1));
++        i1 = std::max(0, std::min(i1, Ntheta - 1));
++
++        // Wrap longitude index (periodic)
++        int j0 = static_cast<int>(std::floor(fj));
++        double wj = fj - j0;
++        j0 = ((j0 % Nphi) + Nphi) % Nphi;
++        int j1 = (j0 + 1) % Nphi;
++
++        // Bilinear interpolation
++        double v00 = img.pixels[i0 * Nphi + j0];
++        double v01 = img.pixels[i0 * Nphi + j1];
++        double v10 = img.pixels[i1 * Nphi + j0];
++        double v11 = img.pixels[i1 * Nphi + j1];
++
++        state.grad_r[p] = (1 - wi) * ((1 - wj) * v00 + wj * v01)
++                         +      wi * ((1 - wj) * v10 + wj * v11);
++    }
++}
++
++// ---------------------------------------------------------------------------
++// First-order conservative (area-weighted) remapping.
++//
++// For each source pixel, find the nearest target vertex and accumulate
++// flux weighted by the source cell area.  Then divide by the target cell area
++// to get the area-averaged field value.
++//
++// This preserves the total signed flux: sum(B_r * A) is identical on both
++// grids (up to floating-point rounding).
++//
++// The source cell area for a CEA grid is constant: A_src = d_cos * dphi.
++// ---------------------------------------------------------------------------
++static void interp_conservative(const FitsImage& img, SimState& state) {
++    const int Nphi   = img.Nphi;
++    const int Ntheta = img.Ntheta;
++    const double dphi  = 2.0 * M_PI / Nphi;
++    const double d_cos = 2.0 / Ntheta;
++    const double A_src = d_cos * dphi;
++
++    const int N = state.point_count;
++
++    // Accumulate flux into each target cell
++    std::vector<double> flux(N, 0.0);
++
++    for (int i = 0; i < Ntheta; ++i) {
++        // Source pixel centre in Cartesian (on the unit sphere)
++        const double sin_lat   = -1.0 + (i + 0.5) * d_cos;
++        const double cos_theta = sin_lat;  // sin(lat) = cos(colatitude)
++        const double sin_theta = std::sqrt(std::max(0.0, 1.0 - cos_theta * cos_theta));
++
++        for (int j = 0; j < Nphi; ++j) {
++            const double phi_src = (j + 0.5) * dphi;
++            const double sx = sin_theta * std::cos(phi_src);
++            const double sy = sin_theta * std::sin(phi_src);
++            const double sz = cos_theta;
++
++            // Find nearest target vertex (brute force; fine for typical sizes)
++            int nearest = 0;
++            double best_dot = -2.0;
++            for (int k = 0; k < N; ++k) {
++                double dot = sx * state.x[k] + sy * state.y[k] + sz * state.z[k];
++                if (dot > best_dot) {
++                    best_dot = dot;
++                    nearest = k;
++                }
++            }
++
++            flux[nearest] += img.pixels[i * Nphi + j] * A_src;
++        }
++    }
++
++    // Convert accumulated flux to area-averaged field
++    for (int k = 0; k < N; ++k) {
++        state.grad_r[k] = (state.areas[k] > 0.0) ? flux[k] / state.areas[k] : 0.0;
++    }
++}
++
++// ---------------------------------------------------------------------------
++// Module entry point
++// ---------------------------------------------------------------------------
++void MagnetogramInterpModule::execute(const RunConfig& cfg, SimState& state) {
++    if (cfg.magnetogram_file.empty())
++        throw std::runtime_error("MagnetogramInterpModule: magnetogram_file not set");
++    if (state.point_count == 0)
++        throw std::runtime_error("MagnetogramInterpModule: grid not initialised");
++
++    auto img = read_fits_gz(cfg.magnetogram_file);
++
++    const std::string& method = cfg.interp_method;
++    if (method == "bilinear" || method.empty()) {
++        interp_bilinear(img, state);
++    } else if (method == "conservative") {
++        interp_conservative(img, state);
++    } else {
++        throw std::runtime_error(
++            "MagnetogramInterpModule: unknown interp_method: " + method);
++    }
++}
+diff --git a/src/modules/magnetogram_module.cpp b/src/modules/magnetogram_module.cpp
+index 3400417..f8c669a 100644
+--- a/src/modules/magnetogram_module.cpp
++++ b/src/modules/magnetogram_module.cpp
+@@ -1,10 +1,7 @@
+ #include "modules/magnetogram_module.hpp"
++#include "fits_utils.hpp"
+ #include <cmath>
+-#include <cstring>
+ #include <stdexcept>
+-#include <string>
+-#include <vector>
+-#include <zlib.h>
+ 
+ // ---------------------------------------------------------------------------
+ // MagnetogramModule: reads a gzipped FITS magnetogram and builds a
+@@ -15,133 +12,15 @@
+ // cos(theta)), so no interpolation is needed: each pixel maps 1:1.
+ // ---------------------------------------------------------------------------
+ 
+-// Read the full decompressed content of a gzipped file via zlib.
+-static std::vector<char> read_gzipped(const std::string& path) {
+-    gzFile gz = gzopen(path.c_str(), "rb");
+-    if (!gz)
+-        throw std::runtime_error("MagnetogramModule: cannot open " + path);
+-
+-    std::vector<char> buf;
+-    char tmp[8192];
+-    int n;
+-    while ((n = gzread(gz, tmp, sizeof(tmp))) > 0)
+-        buf.insert(buf.end(), tmp, tmp + n);
+-    if (n < 0) {
+-        gzclose(gz);
+-        throw std::runtime_error("MagnetogramModule: zlib read error on " + path);
+-    }
+-    gzclose(gz);
+-    return buf;
+-}
+-
+-// Parse an integer value from a FITS header keyword.  Returns 0 if not found.
+-static int fits_header_int(const std::vector<char>& data, const char* keyword) {
+-    // FITS header is ASCII, 80-char fixed-width records.
+-    // Search for "KEYWORDxx= " pattern.
+-    std::string key(keyword);
+-    for (size_t offset = 0; offset + 80 <= data.size(); offset += 80) {
+-        if (std::strncmp(&data[offset], keyword, key.size()) == 0) {
+-            // Value starts after '='
+-            const char* eq = static_cast<const char*>(
+-                std::memchr(&data[offset], '=', 80));
+-            if (eq)
+-                return std::atoi(eq + 1);
+-        }
+-    }
+-    return 0;
+-}
+-
+-// Find the byte offset where the FITS data block begins (after all header
+-// blocks).  FITS headers are padded to multiples of 2880 bytes.
+-static size_t fits_data_offset(const std::vector<char>& data) {
+-    // Scan 80-char records for the END keyword.
+-    for (size_t offset = 0; offset + 80 <= data.size(); offset += 80) {
+-        if (std::strncmp(&data[offset], "END", 3) == 0 &&
+-            (data[offset + 3] == ' ' || offset + 3 >= data.size())) {
+-            // Data starts at the next 2880-byte boundary.
+-            size_t block_end = ((offset / 2880) + 1) * 2880;
+-            return block_end;
+-        }
+-    }
+-    throw std::runtime_error("MagnetogramModule: FITS END keyword not found");
+-}
+-
+-// Determine the FITS BITPIX byte size (absolute value / 8).
+-static int fits_header_bitpix(const std::vector<char>& data) {
+-    int bp = fits_header_int(data, "BITPIX");
+-    return std::abs(bp);
+-}
+-
+-// Decode a big-endian IEEE-754 32-bit float.
+-static float decode_float_be(const char* p) {
+-    unsigned char b[4] = {
+-        static_cast<unsigned char>(p[0]),
+-        static_cast<unsigned char>(p[1]),
+-        static_cast<unsigned char>(p[2]),
+-        static_cast<unsigned char>(p[3])
+-    };
+-    float val;
+-    std::memcpy(&val, b, 4);
+-    // If this machine is little-endian, byte-swap.
+-#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+-    unsigned char* v = reinterpret_cast<unsigned char*>(&val);
+-    std::swap(v[0], v[3]);
+-    std::swap(v[1], v[2]);
+-#endif
+-    return val;
+-}
+-
+-// Decode a big-endian IEEE-754 64-bit double.
+-static double decode_double_be(const char* p) {
+-    double val;
+-    std::memcpy(&val, p, 8);
+-#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+-    unsigned char* v = reinterpret_cast<unsigned char*>(&val);
+-    std::swap(v[0], v[7]);
+-    std::swap(v[1], v[6]);
+-    std::swap(v[2], v[5]);
+-    std::swap(v[3], v[4]);
+-#endif
+-    return val;
+-}
+-
+-// Decode a big-endian 16-bit signed integer.
+-static int16_t decode_int16_be(const char* p) {
+-    uint16_t raw = (static_cast<uint16_t>(static_cast<unsigned char>(p[0])) << 8) |
+-                    static_cast<uint16_t>(static_cast<unsigned char>(p[1]));
+-    return static_cast<int16_t>(raw);
+-}
+-
+-// Decode a big-endian 32-bit signed integer.
+-static int32_t decode_int32_be(const char* p) {
+-    uint32_t raw = (static_cast<uint32_t>(static_cast<unsigned char>(p[0])) << 24) |
+-                   (static_cast<uint32_t>(static_cast<unsigned char>(p[1])) << 16) |
+-                   (static_cast<uint32_t>(static_cast<unsigned char>(p[2])) << 8)  |
+-                    static_cast<uint32_t>(static_cast<unsigned char>(p[3]));
+-    return static_cast<int32_t>(raw);
+-}
+-
+ void MagnetogramModule::execute(const RunConfig& cfg, SimState& state) {
+     if (cfg.magnetogram_file.empty())
+         throw std::runtime_error("MagnetogramModule: magnetogram_file not set");
+ 
+-    // 1. Read & decompress
+-    auto data = read_gzipped(cfg.magnetogram_file);
++    auto img = read_fits_gz(cfg.magnetogram_file);
++    const int Nphi   = img.Nphi;
++    const int Ntheta = img.Ntheta;
+ 
+-    // 2. Parse FITS header
+-    const int Nphi   = fits_header_int(data, "NAXIS1");
+-    const int Ntheta = fits_header_int(data, "NAXIS2");
+-    if (Nphi <= 0 || Ntheta <= 0)
+-        throw std::runtime_error("MagnetogramModule: invalid FITS dimensions");
+-
+-    const int bitpix      = fits_header_int(data, "BITPIX");
+-    const int bytes_per   = std::abs(bitpix) / 8;
+-    const size_t data_off = fits_data_offset(data);
+-    const size_t expected  = data_off + static_cast<size_t>(Ntheta) * Nphi * bytes_per;
+-    if (data.size() < expected)
+-        throw std::runtime_error("MagnetogramModule: FITS file too short");
+-
+-    // 3. Build uniform_cos_theta grid (same math as LatLonGridModule)
++    // Build uniform_cos_theta grid (same math as LatLonGridModule)
+     const int N = Ntheta * Nphi;
+     state.point_count = N;
+     state.x.resize(N);
+@@ -173,22 +52,8 @@ void MagnetogramModule::execute(const RunConfig& cfg, SimState& state) {
+             state.z[idx]     = cos_theta;
+             state.areas[idx] = area;
+ 
+-            // 4. Direct copy from FITS pixel to grad_r
+-            const size_t pixel_off = data_off +
+-                (static_cast<size_t>(fits_row) * Nphi + j) * bytes_per;
+-
+-            if (bitpix == -32) {
+-                state.grad_r[idx] = decode_float_be(&data[pixel_off]);
+-            } else if (bitpix == -64) {
+-                state.grad_r[idx] = decode_double_be(&data[pixel_off]);
+-            } else if (bitpix == 16) {
+-                state.grad_r[idx] = decode_int16_be(&data[pixel_off]);
+-            } else if (bitpix == 32) {
+-                state.grad_r[idx] = decode_int32_be(&data[pixel_off]);
+-            } else {
+-                throw std::runtime_error(
+-                    "MagnetogramModule: unsupported BITPIX = " + std::to_string(bitpix));
+-            }
++            // Direct copy: FITS pixel → grad_r
++            state.grad_r[idx] = img.pixels[fits_row * Nphi + j];
+         }
+     }
+ }

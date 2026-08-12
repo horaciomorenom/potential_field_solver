@@ -1,0 +1,15 @@
+# Magnetogram-driven potential field solve
+# Grid dimensions are read from the FITS file (180×360 for cr2077)
+
+magnetogram_file initial_data/cr2077.gz
+
+# Solver parameters
+tolerance 1e-6
+max_iterations 1000
+
+# Pipeline: magnetogram sets up grid + initial conditions in one step
+modules magnetogram potential output
+
+# Output
+write_output true
+output_file results_magnetogram.csv

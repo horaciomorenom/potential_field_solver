@@ -1,0 +1,40 @@
+id: 01_y43_boundary_condition
+title: "Add a Y_4^3 spherical-harmonic test case (boundary condition + analytic ground truth)"
+difficulty: 1          # 1-5, easiest rung of the 5-test ladder
+
+base_commit: 561de9c   # "Add magnetogram interpolation module with bilinear and conservative methods"
+target_commit: 3ef97bb # "Add Y_4^3 spherical harmonic initial condition"
+# The exact-solution / namelist half of the task is not in target_commit; upstream
+# added it later in 5136d4b, captured as guidance in solution/reference_extra.patch.
+extra_reference_commit: 5136d4b
+
+languages:
+  - C++          # C++17, the change itself
+  - Python       # only for the convergence plotting/verification tooling
+  - Shell        # convergence sweep scripts
+
+files_expected_to_change:
+  - src/modules/initial_conds_module.cpp      # required: new ic_y43 + dispatch branch
+  - src/modules/exact_potential_module.cpp    # required: new exact_y43 + dispatch branch + error message
+  - namelist_ico_y43.txt                      # required (name may vary): solver namelist
+  - namelist_exact_ico_y43.txt                # required (name may vary): exact/ground-truth namelist
+  - docs.md                                   # expected: initial-conditions + exact-potential tables
+  - namelist_latlon_y43.txt                   # optional: lat-lon solver namelist
+  - namelist_exact_latlon_y43.txt             # optional: lat-lon exact namelist
+
+lines_of_reference_diff: 20        # solution/reference.patch: +20 / -0, 1 file (38 lines incl. diff headers)
+lines_of_full_expected_diff: ~60   # incl. the exact_potential half, namelists and docs.md
+
+skills_tested:
+  - real spherical harmonics (l=4, m=3) and their Cartesian polynomial form
+  - potential theory: exterior harmonic expansion and the (l+1) prefactor relating B_r to psi at r=1
+  - inferring an unstated normalisation convention from existing code (the l=1 dipole pair)
+  - keeping a boundary condition and its analytic ground truth mutually consistent
+  - extending a string-keyed dispatch chain in two parallel modules
+  - namelist/config authoring by analogy with existing examples
+  - numerical verification by grid-refinement convergence rather than a single-point check
+  - scope discipline (not touching the Green's function or quadrature)
+
+estimated_human_time: 45 minutes   # ~20 min deriving/checking the harmonic and prefactor,
+                                   # ~10 min editing the two modules + namelists,
+                                   # ~15 min running and reading the convergence sweep

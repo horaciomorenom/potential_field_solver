@@ -1,0 +1,308 @@
+# GUIDANCE ONLY — NOT AN APPLYABLE PATCH
+#
+# These are the relevant hunks of upstream commit 5136d4b
+#   "Add Y43 spherical-harmonic exact solutions, namelists, and Kokkos notes"
+# which added the exact-solution / namelist half of the Y_4^3 work several
+# commits AFTER the base commit (561de9c) used for this test.
+#
+# The upstream tree had drifted by then:
+#   * RunConfig.initial_conds / the 'initial_conditions' namelist key had been
+#     renamed to boundary_conds / 'boundary_conditions', and InitialCondsModule
+#     to BoundaryCondsModule (module name 'initial_conds' -> 'boundary_conds');
+#   * namelists had been moved into namelists/{solver,exact}/;
+#   * an exact_tangential_field module (and a tangential_field module) existed,
+#     neither of which is present in this snapshot;
+#   * plot/metadata.py's IC_LABELS had been renamed BC_LABELS.
+#
+# So: read this for the physics and the intended shape of the change, do NOT
+# try to 'git apply' it. The load-bearing content is exact_y43():
+#     psi = z*x*(x^2 - 3*y^2) = cos(theta) sin^3(theta) cos(3 phi)
+# paired with bc_y43's B_r = 5*psi = (l+1)*psi.
+
+commit 5136d4b6e0815ea7e3b74d0e5b9642ea78791143
+Author: Horacio Morneo Montanes <hmorenom@umich.edu>
+Date:   Tue Jul 14 10:41:52 2026 -0400
+
+    Add Y43 spherical-harmonic exact solutions, namelists, and Kokkos notes
+    
+    - exact_potential / exact_tangential_field: add y43 boundary condition
+      (psi = cos(theta) sin^3(theta) cos(3 phi))
+    - new exact + solver namelists for y43 on uniform, uniform_cos_theta,
+      and icosahedral grids
+    - docs.md: document y43 formulas and the 1/sin(theta) metric factor
+    - kokkos.md: planning notes for Kokkos parallelization
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/docs.md b/docs.md
+index c0a0a1b..9c33a96 100644
+--- a/docs.md
++++ b/docs.md
+@@ -223,8 +223,9 @@ Evaluates a scalar potential directly from an analytic formula. Writes into
+ | `dipole` | cos θ = z |
+ | `tilted_dipole` | x sin α + z cos α, α = 45° |
+ | `shifted_dipole` | z / D³, D = \|r − r₀\|, r₀ = (½, 0, 0) |
++| `y43` | z·x(x²−3y²) = cos θ sin³θ cos 3φ |
+ 
+-Any other value throws (only the three above are supported).
++Any other value throws (only the four above are supported).
+ 
+ ### Tangential field (`tangential_field` module)
+ 
+@@ -251,10 +252,11 @@ grids both work).
+ | `dipole` | −sin θ | 0 |
+ | `tilted_dipole` | sin α cos θ cos φ − cos α sin θ | −sin α sin θ sin φ |
+ | `shifted_dipole` | D⁻³ zθ − 3z D⁻⁵ (Δ·rθ) | D⁻³ zφ − 3z D⁻⁵ (Δ·rφ) |
++| `y43` | sin²θ (3cos²θ − sin²θ) cos 3φ | −3 cos θ sin²θ sin 3φ |
+ 
+ (α = 45°; for `shifted_dipole`, Δ = r − r₀, and rθ, rφ are the θ/φ derivatives
+-of the Cartesian position.) Any other value throws (only the three above are
+-supported).
++of the Cartesian position. The `grad_phi` column includes the 1/sin θ metric
++factor.) Any other value throws (only the four above are supported).
+ 
+ ### Example namelists
+ 
+diff --git a/namelists/exact/namelist_exact_ico_y43.txt b/namelists/exact/namelist_exact_ico_y43.txt
+new file mode 100644
+index 0000000..b9de79e
+--- /dev/null
++++ b/namelists/exact/namelist_exact_ico_y43.txt
+@@ -0,0 +1,18 @@
++# Ground-truth namelist: computes the exact analytic scalar potential for
++# the configured boundary_conditions (dipole / tilted_dipole / shifted_dipole / y43)
++# directly from its closed-form formula on the unit sphere.
++# The output file is used as reference for Green's function reconstruction.
++
++# Grid
++icos_levels 7
++grid_type icosahedral
++
++# Boundary condition (sets grad_r = B_r on the unit sphere)
++boundary_conditions y43
++
++# Pipeline: build grid -> set grad_r -> compute exact psi -> write
++modules icos_grid boundary_conds exact_potential exact_tangential_field output
++
++# Output
++write_output true
++output_file outputs/exact/exact_ico_y43.csv
+diff --git a/namelists/exact/namelist_exact_unif_cos_y43.txt b/namelists/exact/namelist_exact_unif_cos_y43.txt
+new file mode 100644
+index 0000000..7c8fe10
+--- /dev/null
++++ b/namelists/exact/namelist_exact_unif_cos_y43.txt
+@@ -0,0 +1,19 @@
++# Ground-truth namelist: computes the exact analytic scalar potential for
++# the configured boundary_conditions (dipole / tilted_dipole / shifted_dipole / y43)
++# directly from its closed-form formula on the unit sphere.
++# The output file is used as reference for Green's function reconstruction.
++
++# Grid
++point_count 40962
++grid_type uniform_cos_theta
++
++# Boundary condition (sets grad_r = B_r on the unit sphere)
++boundary_conditions y43
++
++# Pipeline: build grid -> set grad_r -> compute exact psi
++->  compute exact tangential derivatives -> write
++modules latlon_grid boundary_conds exact_potential exact_tangential_field output
++
++# Output
++write_output true
++output_file outputs/exact/exact_unif_cos_y43.csv
+diff --git a/namelists/exact/namelist_exact_unif_y43.txt b/namelists/exact/namelist_exact_unif_y43.txt
+new file mode 100644
+index 0000000..53c65b6
+--- /dev/null
++++ b/namelists/exact/namelist_exact_unif_y43.txt
+@@ -0,0 +1,19 @@
++# Ground-truth namelist: computes the exact analytic scalar potential for
++# the configured boundary_conditions (dipole / tilted_dipole / shifted_dipole / y43)
++# directly from its closed-form formula on the unit sphere.
++# The output file is used as reference for Green's function reconstruction.
++
++# Grid
++point_count 40962
++grid_type uniform
++
++# Boundary condition (sets grad_r = B_r on the unit sphere)
++boundary_conditions y43
++
++# Pipeline: build grid -> set grad_r -> compute exact psi
++->  compute exact tangential derivatives -> write
++modules latlon_grid boundary_conds exact_potential exact_tangential_field output
++
++# Output
++write_output true
++output_file outputs/exact/exact_unif_y43.csv
+diff --git a/namelists/solver/namelist_ico_y43.txt b/namelists/solver/namelist_ico_y43.txt
+new file mode 100644
+index 0000000..de044f6
+--- /dev/null
++++ b/namelists/solver/namelist_ico_y43.txt
+@@ -0,0 +1,19 @@
++# Namelist for icosahedral grid with Y_4^3 spherical harmonic boundary condition
++
++# Grid parameters
++grid_type icosahedral   # uniform | uniform_cos_theta | icosahedral
++
++# Icosahedral grid: refinement levels (point count = 10*4^(levels-1) + 2)
++icos_levels 7
++
++# Boundary conditions: dipole, tilted_dipole, shifted_dipole, y43
++boundary_conditions y43
++
++# Pipeline: build grid -> set grad_r -> compute psi
++# -> compute tangential_field -> write output
++
++modules icos_grid boundary_conds potential tangential_field output
++
++# Output
++write_output true
++output_file outputs/solver/results_ico_y43.csv
+diff --git a/namelists/solver/namelist_unif_cos_y43.txt b/namelists/solver/namelist_unif_cos_y43.txt
+new file mode 100644
+index 0000000..426c2e4
+--- /dev/null
++++ b/namelists/solver/namelist_unif_cos_y43.txt
+@@ -0,0 +1,15 @@
++# Grid parameters
++point_count 40962
++grid_type uniform_cos_theta   # uniform | uniform_cos_theta | icosahedral
++
++
++# Boundary conditions: dipole, tilted_dipole, shifted_dipole, y43
++boundary_conditions y43
++
++# Pipeline modules to run (in order)
++# Available: grid, potential, gradient, output
++modules latlon_grid boundary_conds potential tangential_field output
++
++# Output
++write_output true
++output_file outputs/solver/results_unif_cos_y43.csv
+diff --git a/namelists/solver/namelist_unif_y43.txt b/namelists/solver/namelist_unif_y43.txt
+new file mode 100644
+index 0000000..49fbf87
+--- /dev/null
++++ b/namelists/solver/namelist_unif_y43.txt
+@@ -0,0 +1,15 @@
++# Grid parameters
++point_count 40962
++grid_type uniform   # uniform | uniform_cos | icosahedral
++
++
++# Boundary conditions: dipole, tilted_dipole, shifted_dipole, y43
++boundary_conditions y43
++
++# Pipeline modules to run (in order)
++# Available: grid, potential, gradient, output
++modules latlon_grid boundary_conds potential tangential_field output
++
++# Output
++write_output true
++output_file outputs/solver/results_unif_y43.csv
+diff --git a/plot/metadata.py b/plot/metadata.py
+index afd53a7..fe5b631 100644
+--- a/plot/metadata.py
++++ b/plot/metadata.py
+@@ -71,6 +71,7 @@ BC_LABELS = {
+     "dipole":         "dipole",
+     "shifted_dipole": "shifted dipole",
+     "tilted_dipole":  "tilted dipole",
++    "y43":            r"$Y_4^3$",
+ }
+ 
+ INTEGRATION_LABELS = {
+diff --git a/src/modules/exact_potential_module.cpp b/src/modules/exact_potential_module.cpp
+index 3c0a650..3b2c3c7 100644
+--- a/src/modules/exact_potential_module.cpp
++++ b/src/modules/exact_potential_module.cpp
+@@ -44,6 +44,23 @@ static void exact_shifted_dipole(SimState &state) {
+   }
+ }
+ 
++// ---------------------------------------------------------------------------
++// Real spherical harmonic Y_4^3 (unnormalised), interior source at r = 1:
++//
++//   psi = Y_4^3 = cos(theta) sin^3(theta) cos(3*phi) = z*x*(x^2 - 3*y^2)
++//
++// so that grad_r = -d(psi)/dr = (l+1)*psi = 5*z*x*(x^2 - 3*y^2), matching
++// bc_y43 in BoundaryCondsModule.
++// ---------------------------------------------------------------------------
++static void exact_y43(SimState &state) {
++  for (int i = 0; i < state.point_count; ++i) {
++    const double x = state.x[i];
++    const double y = state.y[i];
++    const double z = state.z[i];
++    state.potential[i] = z * x * (x * x - 3.0 * y * y);
++  }
++}
++
+ void ExactPotentialModule::execute(const RunConfig &cfg, SimState &state) {
+   const std::string &bc = cfg.boundary_conds;
+ 
+@@ -53,8 +70,10 @@ void ExactPotentialModule::execute(const RunConfig &cfg, SimState &state) {
+     exact_tilted_dipole(state);
+   else if (bc == "shifted_dipole")
+     exact_shifted_dipole(state);
++  else if (bc == "y43")
++    exact_y43(state);
+   else
+     throw std::runtime_error("exact_potential only supports dipole / "
+-                             "tilted_dipole / shifted_dipole, got: \"" +
++                             "tilted_dipole / shifted_dipole / y43, got: \"" +
+                              bc + "\"");
+ }
+diff --git a/src/modules/exact_tangential_field_module.cpp b/src/modules/exact_tangential_field_module.cpp
+index 021dbab..4cf6396 100644
+--- a/src/modules/exact_tangential_field_module.cpp
++++ b/src/modules/exact_tangential_field_module.cpp
+@@ -109,6 +109,33 @@ static void exact_tangential_shifted_dipole(SimState &state) {
+   }
+ }
+ 
++// ---------------------------------------------------------------------------
++// Real spherical harmonic Y_4^3:
++//   psi = cos(theta) sin^3(theta) cos(3*phi)
++//   d(psi)/d(theta) = sin^2(theta) (3 cos^2(theta) - sin^2(theta)) cos(3*phi)
++//   (1/sin(theta)) d(psi)/d(phi) = -3 cos(theta) sin^2(theta) sin(3*phi)
++//
++// Both components carry a sin^2(theta) factor, so they vanish smoothly at the
++// poles and the 1/sin(theta) metric factor never blows up.
++// ---------------------------------------------------------------------------
++static void exact_tangential_y43(SimState &state) {
++  for (int i = 0; i < state.point_count; ++i) {
++    const double x = state.x[i];
++    const double y = state.y[i];
++    const double z = state.z[i];
++    const double sin2_theta = std::max(0.0, 1.0 - z * z);
++    const double sin_theta = std::sqrt(sin2_theta);
++    const double cos_phi = (sin_theta > 0.0) ? x / sin_theta : 1.0;
++    const double sin_phi = (sin_theta > 0.0) ? y / sin_theta : 0.0;
++    // triple-angle identities: cos(3p) = cos p (4 cos^2 p - 3),
++    //                          sin(3p) = sin p (3 - 4 sin^2 p)
++    const double cos_3phi = cos_phi * (4.0 * cos_phi * cos_phi - 3.0);
++    const double sin_3phi = sin_phi * (3.0 - 4.0 * sin_phi * sin_phi);
++    state.grad_theta[i] = sin2_theta * (3.0 * z * z - sin2_theta) * cos_3phi;
++    state.grad_phi[i] = -3.0 * z * sin2_theta * sin_3phi;
++  }
++}
++
+ void ExactTangentialFieldModule::execute(const RunConfig &cfg,
+                                          SimState &state) {
+   if (state.point_count == 0)
+@@ -122,8 +149,10 @@ void ExactTangentialFieldModule::execute(const RunConfig &cfg,
+     exact_tangential_tilted_dipole(state);
+   else if (bc == "shifted_dipole")
+     exact_tangential_shifted_dipole(state);
++  else if (bc == "y43")
++    exact_tangential_y43(state);
+   else
+     throw std::runtime_error("exact_tangential_field only supports dipole / "
+-                             "tilted_dipole / shifted_dipole, got: \"" +
++                             "tilted_dipole / shifted_dipole / y43, got: \"" +
+                              bc + "\"");
+ }

@@ -1,0 +1,55 @@
+id: 05_pfss_source_surface
+title: "Generalise the exterior Neumann kernel to a PFSS source surface"
+difficulty: 5  # 1-5; the hardest rung. Requires deriving a new Green's function and
+               # threading it through five consumers behind a single namelist parameter,
+               # with an independent third-party code as the final oracle.
+
+base_commit: 3c09ae1   # "Add --exclude-surface to plot_convergence_3d; plot off-surface tangential error"
+target_commit: 11eb3bf # "Add a source-surface (PFSS) kernel"
+followup_commit: f7a2bd9 # "Validate the PFSS kernel against pfsspy" — source of the validation bar
+
+languages:
+  - cpp        # C++17
+  - markdown
+
+files_expected_to_change:
+  modified:
+    - src/include/greens.hpp                       # +242; the kernel derivation itself
+    - src/modules/exact_tangential_field_module.cpp # +68; closed-form PFSS tangential field
+    - src/modules/exact_potential_module.cpp       # +65; closed-form PFSS potential
+    - src/modules/fieldline_module.cpp             # +38
+    - src/modules/potential_module.cpp             # +35
+    - src/modules/radial_grid_module.cpp           # +25; r_max <= R_ss validation
+    - src/include/field_eval.hpp                   # +16
+    - src/modules/b_field_module.cpp               # +6
+    - src/include/structs.hpp                      # source_surface_radius RunConfig field
+    - src/io_utils.cpp                             # namelist parsing
+    - docs.md                                      # +110
+    - AGENTS.md
+  new:
+    - namelists/solver/namelist_pfss.txt
+
+lines_of_reference_diff:
+  files: 13
+  insertions: 572
+  deletions: 62
+  total: 634
+
+skills_tested:
+  - deriving a Green's function for a mixed Neumann/Dirichlet spherical shell (Br given on r=1, psi=0 on r=R_ss)
+  - getting the degree-dependent source-surface factor right for every l
+  - series truncation and convergence control in a kernel evaluated O(N^2) times
+  - making a cross-cutting change behind ONE parameter without touching the module list
+  - keeping the existing open-kernel path (source_surface_radius = 0) bit-for-bit intact
+  - extending closed-form validation solutions in step with the numerics
+  - failing loudly where no closed form exists (shifted_dipole) rather than returning a wrong answer
+  - input validation (r_max <= R_ss)
+
+correctness_oracle: >
+  Three layers. (1) The defining property: the tangential field must vanish at r = R_ss,
+  so the field is purely radial there. (2) Agreement with the extended closed-form exact
+  solutions for the dipole-type boundary conditions. (3) The upstream bar — agreement
+  with the independent community code `pfsspy` on CR2077; the achieved numbers are quoted
+  in RUBRIC.md and solution/pfss_validation_notes.md.
+
+estimated_human_time: "2-4 days including the derivation and the validation study"

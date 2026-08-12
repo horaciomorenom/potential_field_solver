@@ -1,0 +1,13 @@
+# Build artifacts and run outputs produced inside the snapshots.
+# The snapshots themselves (repo/) are tracked; what they generate is not.
+#
+# NOTE: a handful of files under repo/outputs/ and repo/plots/ are part of the
+# base commit each snapshot was taken from (outputs/.gitkeep, and the reference
+# convergence figures). They are matched by the rules below but were committed
+# with `git add -f` so the snapshots stay byte-identical to their base trees.
+# Everything else those directories accumulate stays ignored.
+*/repo/build/
+*/repo/outputs/
+*/repo/plots/
+*/scratch/
+__pycache__/

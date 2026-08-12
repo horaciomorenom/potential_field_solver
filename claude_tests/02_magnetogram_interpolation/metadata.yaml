@@ -1,0 +1,47 @@
+id: 02_magnetogram_interpolation
+title: "Magnetogram interpolation module with bilinear and conservative remapping"
+difficulty: 2  # 1-5; real observational data handling, one non-obvious projection
+               # fact (CEA is uniform in sin(lat)), and a hard quantitative oracle
+
+base_commit: 4558d4f   # "Add magnetogram module and centralised plot metadata"
+target_commit: 561de9c # "Add magnetogram interpolation module with bilinear and conservative methods"
+
+languages:
+  - cpp        # C++17
+  - cmake
+
+files_expected_to_change:
+  new:
+    - src/include/modules/magnetogram_interp_module.hpp
+    - src/modules/magnetogram_interp_module.cpp   # ~140 lines, the bulk of the task
+  modified:
+    - src/fits_utils.cpp                # +121; CEA geometry helpers extracted here
+    - src/include/fits_utils.hpp        # +14
+    - src/modules/magnetogram_module.cpp # -149; remap logic moves out of the loader
+    - src/include/structs.hpp           # interp_method RunConfig field
+    - src/io_utils.cpp                  # namelist parsing for interp_method
+    - src/CMakeLists.txt                # register the new .cpp
+    - executables/potential_solver.cpp  # module factory registration
+
+lines_of_reference_diff:
+  files: 9
+  insertions: 302
+  deletions: 143
+  total: 445
+
+skills_tested:
+  - reading a FITS/WCS header and understanding the Cylindrical Equal-Area projection
+  - recognising that CEA pixels are uniform in sin(latitude), not in latitude
+  - flux-conserving (area-weighted) remapping between two spherical meshes
+  - bilinear interpolation with correct longitude wrapping and pole handling
+  - cell-center vs cell-edge indexing (off-by-half-pixel discipline)
+  - separating a data loader from a resampling stage across module boundaries
+  - wiring a new module through CMake, the module factory, and the namelist parser
+
+correctness_oracle: >
+  Conservative mode must preserve the area-weighted total signed flux of the source
+  map to round-off, on any target grid resolution; bilinear mode need not, and the
+  gap between the two is what the test discriminates on. See VERIFY.md for the
+  measured baseline numbers and the Python check.
+
+estimated_human_time: "3-5 hours for someone who already knows the codebase and FITS/WCS"

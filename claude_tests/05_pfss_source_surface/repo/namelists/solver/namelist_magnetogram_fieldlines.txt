@@ -1,0 +1,23 @@
+# Field-line tracing from a real magnetogram (CR2077). The magnetogram module
+# builds the CEA-matched uniform_cos_theta grid and fills grad_r, which is all
+# the tracer needs -- no potential solve involved.
+#
+# Cost note: each RK4 stage is one O(N) sum over the 360x180 = 64800 sources,
+# so keep the seed count modest; lines parallelise across OpenMP threads.
+magnetogram_file initial_data/cr2077.gz
+remove_monopole true
+
+modules magnetogram fieldline_trace output
+
+# Seeds above the strongest-|B_r| surface points (active regions).
+fieldline_seed_mode flux
+fieldline_n_seeds 128
+fieldline_r_max 2.5
+fieldline_max_steps 4000
+fieldline_output_file outputs/solver/fieldlines_cr2077.csv
+
+# Surface CSV alongside, for the plot underlay:
+#   python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv \
+#          --surface outputs/solver/results_cr2077_surface.csv
+write_output true
+output_file outputs/solver/results_cr2077_surface.csv

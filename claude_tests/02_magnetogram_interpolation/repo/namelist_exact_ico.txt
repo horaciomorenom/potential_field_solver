@@ -1,0 +1,22 @@
+# Ground-truth namelist for the z-aligned magnetic dipole.
+# Computes the exact scalar potential psi = cos(theta) = z directly
+# from the formula psi(r) = (m . r) / (4*pi*r^3) on the unit sphere.
+# The output file is used as reference for Green's function reconstruction.
+
+# Grid
+icos_levels 5
+grid_type icosahedral
+
+# Dipole initial condition (sets grad_r = 2*cos(theta))
+initial_conditions shifted_dipole
+
+# Solver parameters (unused by exact_potential, kept for pipeline consistency)
+tolerance 1e-6
+max_iterations 1000
+
+# Pipeline: build grid -> set grad_r -> compute exact psi -> write
+modules icos_grid initial_conds exact_potential output
+
+# Output
+write_output true
+output_file exact_5.csv

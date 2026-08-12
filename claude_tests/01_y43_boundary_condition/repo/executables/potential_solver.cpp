@@ -1,0 +1,77 @@
+#include "config.h"
+#include "structs.hpp"
+#include "io_utils.hpp"
+#include "modules/grid_module.hpp"
+#include "modules/latlon_grid_module.hpp"
+#include "modules/icos_grid_module.hpp"
+#include "modules/potential_module.hpp"
+#include "modules/gradient_module.hpp"
+#include "modules/output_module.hpp"
+#include "modules/initial_conds_module.hpp"
+#include "modules/exact_potential_module.hpp"
+#include "modules/magnetogram_module.hpp"
+#include "modules/magnetogram_interp_module.hpp"
+
+#include <chrono>
+#include <iostream>
+#include <memory>
+#include <unordered_map>
+#include <functional>
+#include <stdexcept>
+
+// ---------------------------------------------------------------------------
+// Module factory: maps name strings (from namelist.txt) to constructors.
+//
+// To register a new module:
+//   1. #include its header above
+//   2. Add an entry to this map: {"my_module", []{ return make_unique<MyModule>(); }}
+// ---------------------------------------------------------------------------
+using ModuleFactory = std::unordered_map<std::string, std::function<std::unique_ptr<SimModule>()>>;
+
+static ModuleFactory make_factory() {
+    return {
+        {"grid",         [] { return std::make_unique<GridModule>(); }},
+        {"latlon_grid",  [] { return std::make_unique<LatLonGridModule>(); }},
+        {"icos_grid",    [] { return std::make_unique<IcosGridModule>(); }},
+        {"potential",    [] { return std::make_unique<PotentialModule>(); }},
+        {"gradient",        [] { return std::make_unique<GradientModule>(); }},
+        {"output",          [] { return std::make_unique<OutputModule>(); }},
+        {"initial_conds",   [] { return std::make_unique<InitialCondsModule>(); }},
+        {"exact_potential", [] { return std::make_unique<ExactPotentialModule>(); }},
+        {"magnetogram",        [] { return std::make_unique<MagnetogramModule>(); }},
+        {"magnetogram_interp", [] { return std::make_unique<MagnetogramInterpModule>(); }},
+        // {"my_module", [] { return std::make_unique<MyModule>(); }},
+    };
+}
+
+int main(int argc, char* argv[]) {
+    std::cout << "PotentialFieldSolver v"
+              << PROJECT_VERSION_MAJOR << "." << PROJECT_VERSION_MINOR << "\n";
+
+    const std::string namelist = (argc > 1) ? argv[1] : "namelist.txt";
+    RunConfig cfg = read_namelist(namelist);
+
+    SimState state;
+    auto factory = make_factory();
+
+    // Run the pipeline in the order specified by "modules" in namelist.txt
+    auto total_start = std::chrono::high_resolution_clock::now();
+
+    for (const auto& name : cfg.modules) {
+        auto it = factory.find(name);
+        if (it == factory.end())
+            throw std::runtime_error("Unknown module: " + name);
+        std::cout << "[" << name << "] ...";
+        auto mod_start = std::chrono::high_resolution_clock::now();
+        it->second()->execute(cfg, state);
+        auto mod_end = std::chrono::high_resolution_clock::now();
+        std::chrono::duration<double, std::milli> mod_ms = mod_end - mod_start;
+        std::cout << " done in " << mod_ms.count() << " ms\n";
+    }
+
+    auto total_end = std::chrono::high_resolution_clock::now();
+    std::chrono::duration<double, std::milli> total_ms = total_end - total_start;
+    std::cout << "\nTotal pipeline time: " << total_ms.count() << " ms\n";
+
+    return 0;
+}

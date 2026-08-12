@@ -1,0 +1,32 @@
+2107ed01cfc002092419915384489b66fde2a9e3
+Add magnetic field-line tracing (fieldline_trace module)
+
+Traces field lines of B = -grad(Psi) through the exterior r > 1 by
+direct evaluation of the boundary integral's target gradient, so the
+module needs only the surface sources (x, y, z, areas, grad_r) and runs
+without a potential solve. The kernel and its new analytic target
+gradient live in a shared header-only greens.hpp (moved verbatim from
+potential_module.cpp; solver output verified byte-identical), including
+the exact vector moment integral grad_t G dS = -(4pi/r^3) x used for the
+same near-band singularity subtraction as the scalar solve.
+
+Lines are integrated with fixed-step RK4 on dx/ds = +-B/|B| from a
+uniform theta x phi grid of seeds or flux-weighted seeds over the
+strongest-|B_r| surface points, OpenMP-parallel over lines, classified
+closed/open/truncated/null, and written as polylines to their own CSV
+plus a per-line manifest. Step, seed radius, and footpoint radius
+default to auto values derived from h = sqrt(4pi/N).
+
+Validated against the exact dipole: the invariant L = r/sin^2(theta) is
+conserved with second-order drift (2.3e-2 at N=800 down to 7.1e-4 at
+N=51200), phi drift at machine epsilon, pointwise B median error 4.1e-5
+at N=51200, and open/closed statuses matching the analytic apex
+criterion exactly.
+
+plot/plot_fieldlines.py renders the lines over the source sphere with
+per-vertex occlusion culling (recomputed on rotation), since matplotlib
+depth-sorts whole artists and would otherwise hide lines passing in
+front of the surface.
+
+Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+

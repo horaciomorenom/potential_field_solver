@@ -1,0 +1,19 @@
+# Test configuration for tangential field computation - Uniform cos theta grid
+# Uses lat-lon grid with dipole boundary conditions
+
+point_count 162
+grid_type uniform_cos_theta   # uniform | uniform_cos_theta
+
+# Boundary conditions: dipole, tilted_dipole, shifted_dipole, y43
+boundary_conditions dipole
+
+# Solver parameters  
+tolerance 1e-6
+max_iterations 1000
+
+# Pipeline modules to run (in order)
+modules latlon_grid boundary_conds potential tangential_field output
+
+# Output
+write_output true
+output_file outputs/tests/tangential_dipole_cos_theta.csv

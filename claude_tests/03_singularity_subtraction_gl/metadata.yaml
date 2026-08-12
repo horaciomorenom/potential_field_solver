@@ -1,0 +1,52 @@
+id: 03_singularity_subtraction_gl
+title: "Singularity subtraction in the boundary integral, plus a Gauss-Legendre latitude grid"
+difficulty: 3  # 1-5; the numerical-analysis core of the project. Modest diff,
+               # but the code is worthless unless the underlying derivation is right,
+               # and the oracle is a convergence RATE rather than a value.
+
+base_commit: 3630298   # "Add 3-D radial grid and fix the Green's function off-surface"
+target_commit: 09b0905 # "Add singularity subtraction and a Gauss-Legendre grid"
+
+languages:
+  - cpp        # C++17
+  - shell      # convergence driver
+  - markdown
+  - latex      # notes/surface_convergence.tex
+
+files_expected_to_change:
+  modified:
+    - src/modules/potential_module.cpp      # +106/-? the singularity subtraction itself
+    - src/modules/latlon_grid_module.cpp    # +99; Gauss-Legendre nodes, weights, areas
+    - src/modules/radial_grid_module.cpp    # +31
+    - src/modules/tangential_field_module.cpp # +11
+    - run_convergence_3d.sh                 # GL rung in the ladder
+    - docs.md                               # grid_type table, method write-up
+    - scripts.md
+    - notes/surface_convergence.tex         # the convergence study itself
+  new:
+    - namelists/solver/namelist_gl_y43.txt
+    - namelists/exact/namelist_exact_gl_y43.txt
+
+lines_of_reference_diff:
+  files: 14   # incl. 2 binary (pdf/png) and the LaTeX note
+  insertions: 492
+  deletions: 135
+  total: 627
+  code_only_estimate: 247   # potential + latlon + radial + tangential modules
+
+skills_tested:
+  - singular-integral quadrature: subtract an analytically integrable local term, add back its exact integral
+  - correctly handling the self-term (i == j) of a boundary-integral direct sum
+  - deriving Gauss-Legendre nodes and weights (Newton iteration on Legendre polynomials)
+  - keeping area weights consistent with a change of quadrature nodes
+  - measuring and reasoning about a convergence RATE, not just an error value
+  - not regressing the existing uniform / uniform_cos_theta grid paths
+
+correctness_oracle: >
+  A convergence-rate improvement, not an absolute error threshold. The candidate must
+  beat the measured baseline error ladder recorded in VERIFY.md and show a steeper
+  slope on refinement. This is the test's distinguishing feature: a solution that
+  compiles, runs, and produces plausible numbers can still be entirely wrong, and only
+  the refinement trend reveals it.
+
+estimated_human_time: "1-2 days, most of it on the derivation rather than the code"

@@ -1,0 +1,1055 @@
+diff --git a/docs.md b/docs.md
+index f296518..9e40767 100644
+--- a/docs.md
++++ b/docs.md
+@@ -54,6 +54,16 @@ Every run is controlled by a plain-text namelist. Lines starting with `#` are co
+ | `remove_monopole` | bool | `true` | Subtract the area-weighted mean B_r after loading a magnetogram (the Green's function assumes zero net signed flux) |
+ | `write_output` | bool | true | Write results CSV |
+ | `output_file` | string | `results.csv` | Output file path |
++| `fieldline_seed_mode` | string | `grid` | Field-line seeding: `grid` (uniform θ×φ) \| `flux` (strongest-\|B_r\| surface points) |
++| `fieldline_n_theta` | int | 8 | `grid` mode: seed rows in colatitude |
++| `fieldline_n_phi` | int | 16 | `grid` mode: seed columns in longitude |
++| `fieldline_n_seeds` | int | 128 | `flux` mode: number of seeds |
++| `fieldline_r_seed` | double | 0 (auto) | Seed radius; auto = 1 + h with h = √(4π/N) |
++| `fieldline_step` | double | 0 (auto) | RK4 arc-length step; auto = 0.25 h |
++| `fieldline_r_end` | double | 0 (auto) | Footpoint termination radius; auto = 1 + 0.5 h |
++| `fieldline_r_max` | double | 2.5 | Escape radius — lines crossing it are `open` |
++| `fieldline_max_steps` | int | 10000 | Step budget per direction per line |
++| `fieldline_output_file` | string | `outputs/fieldlines.csv` | Field-line polyline CSV path |
+ | `modules` | list | — | Pipeline stages, space-separated, in execution order |
+ 
+ > Note: keys that are not recognised by the parser (e.g. `integration_method`,
+@@ -176,6 +186,7 @@ the flat buffer with a rank-2 `View` whose layout is deliberately unspecified
+ | `tangential_field` | `TangentialFieldModule` | Computes the tangential field components `grad_phi` `grad_theta` from `potential` by finite differences (`uniform`, `uniform_cos_theta`, `icosahedral`; **rejects `gauss_legendre`**) |
+ | `exact_tangential_field` | `ExactTangentialFieldModule` | Sets `grad_phi` `grad_theta` from analytic derivatives of the potential (ground-truth reference; any grid) |
+ | `output` | `OutputModule` | Writes all fields to CSV |
++| `fieldline_trace` | `FieldlineModule` | Traces magnetic field lines of B = −∇Ψ by RK4 through the boundary integral's target gradient; writes its own polyline CSV (see below) |
+ 
+ ### Boundary conditions (`boundary_conditions` key)
+ 
+@@ -480,6 +491,66 @@ modules magnetogram potential output
+ output_file outputs/solver/results_magnetogram.csv
+ ```
+ 
++```
++# Field-line tracing (namelists/solver/namelist_magnetogram_fieldlines.txt)
++# No potential solve needed: the tracer only uses the surface grad_r data.
++magnetogram_file initial_data/cr2077.gz
++modules magnetogram fieldline_trace output
++fieldline_seed_mode flux
++fieldline_n_seeds 128
++fieldline_output_file outputs/solver/fieldlines_cr2077.csv
++output_file outputs/solver/results_cr2077_surface.csv
++```
++
++---
++
++## Field-line tracing (`fieldline_trace` module)
++
++Traces magnetic field lines of **B = −∇Ψ** through the exterior r > 1. Instead
++of interpolating a precomputed 3-D field, it evaluates B at arbitrary points by
++differentiating the boundary integral with respect to the target
++(`green_function_gradient` in `src/include/greens.hpp`):
++
++```
++B(x) = −1/(4π) Σ_j grad_r[j] ∇_t G(x_j, x) areas[j]
++```
++
++so the only state it needs is the surface sources `x y z areas grad_r` — it
++runs directly after a grid + boundary-data module, with no `potential` solve.
++In the near band r − 1 < h the same locally-constant-density singularity
++subtraction as the potential solve is applied, using the exact vector moment
++∫ ∇_t G dS = −(4π/r³) x anchored at the nearest source point.
++
++Lines follow dx/ds = ±B/|B| (fixed-step RK4, arc-length parametrised), traced
++in both directions from each seed and concatenated so s = 0 at the seed. A
++direction stops at a footpoint (r < `fieldline_r_end`), on escape
++(r > `fieldline_r_max`), on the step budget, or at a null (|B| ≈ 0); the line
++status is `closed` (two footpoints), `open`, `truncated`, or `null`. Tracing
++is OpenMP-parallel over lines. Each RK4 stage is one O(N) source sum, so cost
++scales with N × steps × seeds — keep seed counts modest on magnetogram grids.
++
++Output is its own CSV (`fieldline_output_file`) with one row per polyline
++vertex,
++
++```
++line_id, s, x, y, z, bx, by, bz
++```
++
++plus a manifest `<stem>_lines.txt` with `line_id status n_points seed_x seed_y
++seed_z` per line. Plot with:
++
++```bash
++python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv \
++       --surface outputs/solver/results_cr2077_surface.csv
++```
++
++Validation (dipole boundary data, `namelists/solver/namelist_fieldlines_dipole.txt`):
++traced lines conserve the exact-dipole invariant L = r/sin²θ to ~1e-2 at
++N = 800 falling second order to ~7e-4 at N = 51200, φ drift is machine zero,
++and pointwise B matches the exact dipole with median relative error 4e-5 at
++N = 51200 (also second order). The error maximum sits at the near-band edge
++r − 1 ≈ h, mirroring the scalar solver's measured crossover.
++
+ ---
+ 
+ ## Output CSV
+@@ -595,6 +666,7 @@ cmake --build build
+ ├── src/
+ │   ├── include/                     # all headers
+ │   │   ├── structs.hpp              # RunConfig, SimState
++│   │   ├── greens.hpp               # Green's function kernel + target gradient (header-only)
+ │   │   ├── io_utils.hpp             # namelist parser interface
+ │   │   ├── sphere_utils.hpp         # project_to_sphere, sphere_tri_area
+ │   │   ├── fits_utils.hpp           # gzipped-FITS reader (FitsImage, read_fits_gz)
+@@ -608,6 +680,7 @@ cmake --build build
+ │   │       ├── potential_module.hpp         # boundary integral solver
+ │   │       ├── exact_potential_module.hpp   # analytic potential (ground truth)
+ │   │       ├── tangential_field_module.hpp  # tangential field by finite differences
++│   │       ├── fieldline_module.hpp         # RK4 field-line tracer
+ │   │       └── output_module.hpp            # CSV writer
+ │   ├── io_utils.cpp
+ │   ├── sphere_utils.cpp
+@@ -621,6 +694,7 @@ cmake --build build
+ │       ├── potential_module.cpp
+ │       ├── exact_potential_module.cpp
+ │       ├── tangential_field_module.cpp
++│       ├── fieldline_module.cpp
+ │       └── output_module.cpp
+ ├── executables/
+ │   ├── CMakeLists.txt
+diff --git a/executables/potential_solver.cpp b/executables/potential_solver.cpp
+index 9636ffd..828a42c 100644
+--- a/executables/potential_solver.cpp
++++ b/executables/potential_solver.cpp
+@@ -3,6 +3,7 @@
+ #include "modules/boundary_conds_module.hpp"
+ #include "modules/exact_potential_module.hpp"
+ #include "modules/exact_tangential_field_module.hpp"
++#include "modules/fieldline_module.hpp"
+ #include "modules/icos_grid_module.hpp"
+ #include "modules/latlon_grid_module.hpp"
+ #include "modules/magnetogram_interp_module.hpp"
+@@ -50,6 +51,7 @@ static ModuleFactory make_factory() {
+        [] { return std::make_unique<TangentialFieldModule>(); }},
+       {"exact_tangential_field",
+        [] { return std::make_unique<ExactTangentialFieldModule>(); }},
++      {"fieldline_trace", [] { return std::make_unique<FieldlineModule>(); }},
+       // {"my_module", [] { return std::make_unique<MyModule>(); }},
+   };
+ }
+diff --git a/namelists/solver/namelist_fieldlines_dipole.txt b/namelists/solver/namelist_fieldlines_dipole.txt
+new file mode 100644
+index 0000000..435851a
+--- /dev/null
++++ b/namelists/solver/namelist_fieldlines_dipole.txt
+@@ -0,0 +1,19 @@
++# Field-line tracing validation case: axial dipole boundary data.
++#
++# Exact exterior dipole lines satisfy r = L sin^2(theta) with phi constant,
++# and every line closes (returns to the surface) if its apex L stays inside
++# fieldline_r_max. No potential solve is needed: the tracer evaluates
++# B = -grad(Psi) directly from the boundary integral's target gradient.
++point_count 3200
++grid_type uniform
++boundary_conditions dipole
++
++modules latlon_grid boundary_conds fieldline_trace
++
++# Seeds: uniform theta x phi grid just above the surface (radius/step/end
++# radius default to their auto values derived from h = sqrt(4*pi/N)).
++fieldline_seed_mode grid
++fieldline_n_theta 8
++fieldline_n_phi 8
++fieldline_r_max 2.5
++fieldline_output_file outputs/solver/fieldlines_dipole.csv
+diff --git a/namelists/solver/namelist_magnetogram_fieldlines.txt b/namelists/solver/namelist_magnetogram_fieldlines.txt
+new file mode 100644
+index 0000000..8a46f58
+--- /dev/null
++++ b/namelists/solver/namelist_magnetogram_fieldlines.txt
+@@ -0,0 +1,23 @@
++# Field-line tracing from a real magnetogram (CR2077). The magnetogram module
++# builds the CEA-matched uniform_cos_theta grid and fills grad_r, which is all
++# the tracer needs -- no potential solve involved.
++#
++# Cost note: each RK4 stage is one O(N) sum over the 360x180 = 64800 sources,
++# so keep the seed count modest; lines parallelise across OpenMP threads.
++magnetogram_file initial_data/cr2077.gz
++remove_monopole true
++
++modules magnetogram fieldline_trace output
++
++# Seeds above the strongest-|B_r| surface points (active regions).
++fieldline_seed_mode flux
++fieldline_n_seeds 128
++fieldline_r_max 2.5
++fieldline_max_steps 4000
++fieldline_output_file outputs/solver/fieldlines_cr2077.csv
++
++# Surface CSV alongside, for the plot underlay:
++#   python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv \
++#          --surface outputs/solver/results_cr2077_surface.csv
++write_output true
++output_file outputs/solver/results_cr2077_surface.csv
+diff --git a/plot/plot.md b/plot/plot.md
+index 92f9f21..a3195b5 100644
+--- a/plot/plot.md
++++ b/plot/plot.md
+@@ -39,6 +39,11 @@ python plot/plot_field.py outputs/exact/exact_5.csv --field potential --view 2d
+ 
+ # save to file instead of opening a window
+ python plot/plot_field.py outputs/solver/results.csv --field potential --view 2d --save fig
++
++# magnetic field lines from the fieldline_trace module (colour: status | bmag | line)
++python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv
++python plot/plot_fieldlines.py outputs/solver/fieldlines_cr2077.csv \
++       --surface outputs/solver/results_cr2077_surface.csv --color bmag
+ ```
+ 
+ `--save` chooses the format from the file extension. **Omit the extension** to
+diff --git a/plot/plot_fieldlines.py b/plot/plot_fieldlines.py
+new file mode 100644
+index 0000000..0024b8e
+--- /dev/null
++++ b/plot/plot_fieldlines.py
+@@ -0,0 +1,208 @@
++#!/usr/bin/env python3
++"""
++CLI entry point — visualise traced magnetic field lines in 3D.
++
++Reads the fieldline_trace module's CSV (columns line_id,s,x,y,z,bx,by,bz)
++and its companion ``<stem>_lines.txt`` manifest (line statuses and seeds).
++
++Usage
++-----
++  python plot/plot_fieldlines.py outputs/solver/fieldlines_dipole.csv
++  python plot/plot_fieldlines.py fieldlines.csv --color bmag
++  python plot/plot_fieldlines.py fieldlines.csv --surface results.csv
++  python plot/plot_fieldlines.py fieldlines.csv --save fig
++"""
++import argparse
++import os
++import sys
++
++import numpy as np
++import matplotlib.pyplot as plt
++from matplotlib.lines import Line2D
++
++sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
++
++from plot.loader import load_grid
++from plot.sphere_plot import plot_sphere_wireframe, _make_ax
++from plot.style import apply_style
++from plot.cli import add_save_arg, resolve_cmap, finish
++
++# Status colours: colour-blind-safe pair (Tol bright) + neutral for the rest;
++# the legend carries the identity so it is never colour-alone.
++_STATUS_COLORS = {"closed": "#4477AA", "open": "#EE6677",
++                  "truncated": "#BBBBBB", "null": "#BBBBBB"}
++
++
++def parse_args():
++    p = argparse.ArgumentParser(
++        description="Plot traced magnetic field lines over the source sphere.")
++    p.add_argument("csv", help="Field-line CSV from the fieldline_trace module")
++    p.add_argument("--surface", default=None, metavar="CSV",
++                   help="Solver surface CSV; scatters its grad_r (B_r) on the "
++                        "sphere under the lines")
++    p.add_argument("--color", default="status",
++                   choices=["status", "bmag", "line"],
++                   help="Line colouring: by open/closed status (default), by "
++                        "mean |B| along the line, or one colour per line")
++    p.add_argument("--cmap", default=None,
++                   help="Colormap for --color bmag (default: viridis) and the "
++                        "--surface underlay (default: RdBu_r)")
++    p.add_argument("--rmax", type=float, default=None,
++                   help="Axis half-width (default: from the data)")
++    add_save_arg(p)
++    return p.parse_args()
++
++
++def load_lines(path):
++    """Return (list of per-line record arrays, list of statuses)."""
++    data = np.genfromtxt(path, delimiter=",", names=True)
++    ids = data["line_id"].astype(int)
++    lines = [data[ids == i] for i in np.unique(ids)]
++
++    stem, _ = os.path.splitext(path)
++    manifest = stem + "_lines.txt"
++    statuses = None
++    if os.path.exists(manifest):
++        rows = np.genfromtxt(manifest, dtype=None, encoding=None, ndmin=1)
++        statuses = [str(r[1]) for r in rows]
++    else:
++        print(f"Manifest {manifest} not found; statuses unavailable.")
++        statuses = ["unknown"] * len(lines)
++    return lines, statuses
++
++
++def _view_direction(ax):
++    """Unit vector pointing from the scene toward the camera."""
++    elev = np.deg2rad(ax.elev)
++    azim = np.deg2rad(ax.azim)
++    return np.array([np.cos(elev) * np.cos(azim),
++                     np.cos(elev) * np.sin(azim),
++                     np.sin(elev)])
++
++
++def _occluded(x, y, z, d, radius=0.995):
++    """True where a point is hidden behind the (opaque) source sphere.
++
++    A point p is occluded when the ray from p toward the camera direction d
++    hits the sphere: its distance from the view axis is below the radius AND
++    the sphere lies in front of it. The radius is slightly under 1 so line
++    footpoints sitting on the surface stay visible.
++    """
++    s = x * d[0] + y * d[1] + z * d[2]
++    h2 = x * x + y * y + z * z - s * s
++    return (h2 < radius**2) & (s < np.sqrt(np.maximum(radius**2 - h2, 0.0)))
++
++
++def _install_occlusion(fig, ax, line_artists, line_data, surf_artist,
++                       surf_data):
++    """Hide line segments (and far-side surface points) behind the sphere.
++
++    matplotlib's 3-D renderer depth-sorts whole artists, so a field line
++    whose mean depth is behind the sphere is drawn entirely under the
++    surface even where it passes in front. Instead: draw lines above the
++    surface unconditionally (computed_zorder off) and NaN-mask the vertices
++    that are genuinely occluded, recomputing when the view is rotated.
++    """
++    ax.computed_zorder = False
++    state = {"view": None}
++
++    def restyle(_event=None):
++        view = (ax.elev, ax.azim)
++        if view == state["view"]:
++            return
++        state["view"] = view
++        d = _view_direction(ax)
++        for artist, (x, y, z) in zip(line_artists, line_data):
++            xm = np.where(_occluded(x, y, z, d), np.nan, x)
++            artist.set_data_3d(xm, y, z)
++        if surf_artist is not None:
++            x, y, z = surf_data
++            s = x * d[0] + y * d[1] + z * d[2]
++            xm = np.where(s < 0, np.nan, x)  # cull the far hemisphere
++            surf_artist._offsets3d = (xm, y, z)
++        fig.canvas.draw_idle()
++
++    restyle()
++    fig.canvas.mpl_connect("button_release_event", restyle)
++    fig.canvas.mpl_connect("motion_notify_event", restyle)
++
++
++def main():
++    args = parse_args()
++    apply_style()
++
++    print(f"Loading {args.csv} …")
++    lines, statuses = load_lines(args.csv)
++    print(f"  {len(lines)} field lines loaded.")
++
++    fig, ax = _make_ax(None)
++
++    surf_artist = None
++    surf_data = None
++    if args.surface:
++        surf = load_grid(args.surface)
++        vmax = np.abs(surf.grad_r).max()
++        surf_artist = ax.scatter(surf.x, surf.y, surf.z, c=surf.grad_r,
++                                 cmap=resolve_cmap(args.cmap),
++                                 vmin=-vmax, vmax=vmax,
++                                 s=2, alpha=0.6, linewidths=0, zorder=1)
++        surf_data = (np.asarray(surf.x), np.asarray(surf.y),
++                     np.asarray(surf.z))
++    else:
++        plot_sphere_wireframe(ax)
++
++    line_artists = []
++    if args.color == "bmag":
++        bmean = [np.mean(np.sqrt(l["bx"]**2 + l["by"]**2 + l["bz"]**2))
++                 for l in lines]
++        norm = plt.Normalize(min(bmean), max(bmean))
++        cmap = plt.get_cmap(resolve_cmap(args.cmap, "viridis"))
++        for line, b in zip(lines, bmean):
++            line_artists += ax.plot(line["x"], line["y"], line["z"],
++                                    color=cmap(norm(b)), linewidth=0.8,
++                                    zorder=2)
++        fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax,
++                     label=r"mean $|B|$ along line", shrink=0.7, pad=0.05)
++    elif args.color == "line":
++        for line in lines:
++            line_artists += ax.plot(line["x"], line["y"], line["z"],
++                                    linewidth=0.8, zorder=2)
++    else:  # status
++        for line, status in zip(lines, statuses):
++            line_artists += ax.plot(line["x"], line["y"], line["z"],
++                                    color=_STATUS_COLORS.get(status,
++                                                             "#BBBBBB"),
++                                    linewidth=0.8, zorder=2)
++        present = [s for s in ("closed", "open", "truncated", "null")
++                   if s in statuses]
++        ax.legend(handles=[Line2D([], [], color=_STATUS_COLORS[s], label=s)
++                           for s in present],
++                  loc="upper left", fontsize=7)
++
++    # Occlusion only makes sense against an opaque surface; the wireframe
++    # sphere is meant to be seen through.
++    if surf_artist is not None:
++        line_data = [(np.array(l["x"]), np.array(l["y"]), np.array(l["z"]))
++                     for l in lines]
++        _install_occlusion(fig, ax, line_artists, line_data, surf_artist,
++                           surf_data)
++
++    rmax = args.rmax or 1.05 * max(
++        np.sqrt(l["x"]**2 + l["y"]**2 + l["z"]**2).max() for l in lines)
++    ax.set_xlim(-rmax, rmax)
++    ax.set_ylim(-rmax, rmax)
++    ax.set_zlim(-rmax, rmax)
++    ax.set_box_aspect((1, 1, 1))
++    ax.set_xlabel("x", fontsize=7)
++    ax.set_ylabel("y", fontsize=7)
++    ax.set_zlabel("z", fontsize=7)
++    n_closed = statuses.count("closed")
++    n_open = statuses.count("open")
++    ax.set_title(f"{len(lines)} field lines "
++                 f"({n_closed} closed, {n_open} open)")
++
++    finish(fig, args.save, raster=True)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 7564d99..c53a2fe 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -12,6 +12,7 @@ add_library(PotentialFieldSolver
+     modules/magnetogram_interp_module.cpp
+     modules/tangential_field_module.cpp
+     modules/exact_tangential_field_module.cpp
++    modules/fieldline_module.cpp
+     fits_utils.cpp
+     # Add new module .cpp files here
+ )
+diff --git a/src/include/greens.hpp b/src/include/greens.hpp
+new file mode 100644
+index 0000000..6c78fb9
+--- /dev/null
++++ b/src/include/greens.hpp
+@@ -0,0 +1,111 @@
++#pragma once
++#include <cmath>
++
++// ---------------------------------------------------------------------------
++// Green's function kernel G(x', x) for the exterior spherical boundary
++// integral, with the SOURCE ON THE UNIT SPHERE (|x'| = 1) and the target at an
++// arbitrary radius r_t >= 1. Shared by the potential solve (potential_module)
++// and the field-line tracer (fieldline_module).
++//
++// Expanding the exterior Neumann Green's function in Legendre polynomials,
++//
++//   G = sum_l (2l+1)/(l+1) * P_l(cos gamma) / r_t^(l+1)
++//
++// and splitting (2l+1)/(l+1) = 2 - 1/(l+1) gives the closed form
++//
++//   G = 2/R - ln(1 + R - r_t*cos gamma) + ln(r_t*(1 - cos gamma))
++//
++// with R = |x - x'| and gamma the angle between x and x'. The 2/R piece comes
++// from the generating function sum_l P_l t^l = 1/sqrt(1-2ut+t^2) at t = 1/r_t;
++// the logarithm from its integral over t. (The r_t inside the second logarithm
++// used to be written r_s; the two coincide on the surface, which is why the
++// surface-only solver was correct, but off-surface the r_s form is short by
++// ln(r_t).)
++//
++// That two-logarithm form is NOT usable off the surface: at cos gamma = 1 --
++// a target sitting directly above a source point, which happens for every
++// target on every shell -- both logarithms diverge and their finite difference
++// evaluates to inf - inf = NaN.
++//
++// Substituting s = 1 - cos gamma and rationalising removes the cancellation
++// entirely. With R^2 = (r_t-1)^2 + 2*r_t*s,
++//
++//   1 + R - r_t*cos gamma = R - (r_t-1) + r_t*s = r_t*s * [2/(R+r_t-1) + 1]
++//
++// so the ratio inside the logarithm collapses to a form with no singular
++// factors at all:
++//
++//   G = 2/R + ln( (R + r_t - 1) / (R + r_t + 1) )
++//
++// This is algebraically identical to the expression above (verified against a
++// direct Legendre summation), is finite and well conditioned for every
++// cos gamma including 1, and needs neither the dot product nor cos gamma. The
++// only remaining singularity is the genuine one at R = 0, r_t = 1, i.e. a
++// source coincident with a surface target. That term is never evaluated: see
++// the singularity-subtraction note in potential_module.cpp, where it drops out
++// exactly.
++//
++// The bodies here are pure arithmetic (no I/O, no exceptions, no std::
++// containers) so they can be tagged KOKKOS_INLINE_FUNCTION as-is during the
++// Kokkos port. A source-surface (PFSS) kernel would be swapped in behind these
++// same signatures.
++// ---------------------------------------------------------------------------
++inline double green_function(double xs, double ys, double zs, double xt,
++                             double yt, double zt) {
++  const double R = std::sqrt((xs - xt) * (xs - xt) + (ys - yt) * (ys - yt) +
++                             (zs - zt) * (zs - zt));
++
++  // Target radius; the source is on the unit sphere by construction.
++  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
++
++  return (2 / R) + std::log((R + rt - 1) / (R + rt + 1));
++}
++
++// ---------------------------------------------------------------------------
++// Gradient of G with respect to the TARGET point, for evaluating
++// B = -grad(Psi) off the surface. Differentiating the rationalised form with
++// d = x_t - x_s, grad_t R = d/R, grad_t r_t = x_t/r_t, and
++// 1/(A-1) - 1/(A+1) = 2/(A^2-1) at A = R + r_t:
++//
++//   grad_t G = -(2/R^3) d + [ 2 / ((R + r_t)^2 - 1) ] * ( d/R + x_t/r_t )
++//
++// Like G itself this is well conditioned everywhere in r_t > 1: for a target
++// directly above a source, (R+r_t)^2 - 1 ~ 2R + 2(r_t-1) > 0, so the log term
++// contributes a benign ~1/R and the only strong singularity is the genuine
++// -2d/R^3 at a coincident source.
++//
++// The zeroth moment of G, integral_{S^2} G dS = 4*pi/r_t, differentiates under
++// the integral sign (valid for r_t > 1) to the exactly known vector moment
++//
++//   integral_{S^2} grad_t G(y, x_t) dS(y) = -(4*pi/r_t^3) x_t
++//
++// which plays the same role for the field-line tracer's near-surface
++// singularity subtraction as the scalar moment does in potential_module.cpp.
++// ---------------------------------------------------------------------------
++inline void green_function_gradient(double xs, double ys, double zs, double xt,
++                                    double yt, double zt, double &gx,
++                                    double &gy, double &gz) {
++  const double dx = xt - xs;
++  const double dy = yt - ys;
++  const double dz = zt - zs;
++  const double R = std::sqrt(dx * dx + dy * dy + dz * dz);
++  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
++
++  const double A = R + rt;
++  const double c_log = 2.0 / (A * A - 1.0);
++  const double c_R = -2.0 / (R * R * R) + c_log / R;
++  const double c_r = c_log / rt;
++
++  gx = c_R * dx + c_r * xt;
++  gy = c_R * dy + c_r * yt;
++  gz = c_R * dz + c_r * zt;
++}
++
++// ---------------------------------------------------------------------------
++// Near-field band for singularity subtraction: r_t - 1 < h, with
++// h = sqrt(4*pi/N) the mean surface point spacing. See the derivation and the
++// measured crossover in potential_module.cpp -- farther out than h the
++// subtraction HURTS, so both the potential solve and the field-line tracer
++// restrict it to this band.
++// ---------------------------------------------------------------------------
++inline bool use_subtraction(double rt, double h) { return (rt - 1.0) < h; }
+diff --git a/src/include/modules/fieldline_module.hpp b/src/include/modules/fieldline_module.hpp
+new file mode 100644
+index 0000000..0bcf575
+--- /dev/null
++++ b/src/include/modules/fieldline_module.hpp
+@@ -0,0 +1,20 @@
++#pragma once
++#include "modules/base_module.hpp"
++
++// Traces magnetic field lines of B = -grad(Psi) through the exterior r > 1 by
++// direct evaluation of the boundary integral's target gradient (greens.hpp):
++//
++//   B(x) = -1/(4*pi) * sum_j  grad_r[j]  grad_t G(x_j, x)  areas[j]
++//
++// so it needs only the surface sources (x, y, z, areas, grad_r) -- it runs
++// without the potential module, e.g.
++//
++//   modules latlon_grid boundary_conds fieldline_trace
++//
++// Lines are integrated with fixed-step RK4 in arc length, both directions
++// from each seed, and written as polylines to their own CSV (plus a per-line
++// manifest); see the fieldline_* namelist keys in structs.hpp.
++class FieldlineModule : public SimModule {
++public:
++  void execute(const RunConfig &cfg, SimState &state) override;
++};
+diff --git a/src/include/structs.hpp b/src/include/structs.hpp
+index 7cb27bb..b353f45 100644
+--- a/src/include/structs.hpp
++++ b/src/include/structs.hpp
+@@ -24,6 +24,20 @@ struct RunConfig {
+   double r_max = 1.0;                     // outermost radius (r_min is 1)
+   std::string radial_grid_type = "uniform"; // reserved: uniform_log, ...
+ 
++  // Field-line tracing (fieldline_trace module). Lengths marked "0 = auto"
++  // are derived at run time from the mean surface spacing h = sqrt(4*pi/N):
++  // r_seed -> 1 + h, step -> 0.25*h, r_end -> 1 + 0.5*h.
++  std::string fieldline_seed_mode = "grid"; // grid | flux
++  int fieldline_n_theta = 8;    // grid mode: seed rows in colatitude
++  int fieldline_n_phi = 16;     // grid mode: seed columns in longitude
++  int fieldline_n_seeds = 128;  // flux mode: strongest-|B_r| surface points
++  double fieldline_r_seed = 0.0;  // seed radius (0 = auto)
++  double fieldline_step = 0.0;    // RK4 arc-length step (0 = auto)
++  double fieldline_r_end = 0.0;   // footpoint termination radius (0 = auto)
++  double fieldline_r_max = 2.5;   // open-field escape radius
++  int fieldline_max_steps = 10000; // per direction, per line
++  std::string fieldline_output_file = "outputs/fieldlines.csv";
++
+   std::vector<std::string> modules; // pipeline execution order
+ };
+ 
+diff --git a/src/io_utils.cpp b/src/io_utils.cpp
+index 0ebfe17..c80057d 100644
+--- a/src/io_utils.cpp
++++ b/src/io_utils.cpp
+@@ -49,6 +49,26 @@ RunConfig read_namelist(const std::string &filename) {
+       ss >> cfg.r_max;
+     } else if (key == "radial_grid_type") {
+       ss >> cfg.radial_grid_type;
++    } else if (key == "fieldline_seed_mode") {
++      ss >> cfg.fieldline_seed_mode;
++    } else if (key == "fieldline_n_theta") {
++      ss >> cfg.fieldline_n_theta;
++    } else if (key == "fieldline_n_phi") {
++      ss >> cfg.fieldline_n_phi;
++    } else if (key == "fieldline_n_seeds") {
++      ss >> cfg.fieldline_n_seeds;
++    } else if (key == "fieldline_r_seed") {
++      ss >> cfg.fieldline_r_seed;
++    } else if (key == "fieldline_step") {
++      ss >> cfg.fieldline_step;
++    } else if (key == "fieldline_r_end") {
++      ss >> cfg.fieldline_r_end;
++    } else if (key == "fieldline_r_max") {
++      ss >> cfg.fieldline_r_max;
++    } else if (key == "fieldline_max_steps") {
++      ss >> cfg.fieldline_max_steps;
++    } else if (key == "fieldline_output_file") {
++      ss >> cfg.fieldline_output_file;
+     } else if (key == "modules") {
+       std::string mod;
+       while (ss >> mod)
+diff --git a/src/modules/fieldline_module.cpp b/src/modules/fieldline_module.cpp
+new file mode 100644
+index 0000000..45b585d
+--- /dev/null
++++ b/src/modules/fieldline_module.cpp
+@@ -0,0 +1,331 @@
++#include "modules/fieldline_module.hpp"
++#include "greens.hpp"
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <filesystem>
++#include <fstream>
++#include <iomanip>
++#include <iostream>
++#include <limits>
++#include <numeric>
++#include <stdexcept>
++#include <string>
++#include <vector>
++
++namespace {
++
++// One polyline vertex: arc length from the seed (negative on the backward
++// half) and position + field there.
++struct Vertex {
++  double s, x, y, z, bx, by, bz;
++};
++
++struct FieldLine {
++  std::vector<Vertex> vertices;
++  std::array<double, 3> seed;
++  std::string status; // closed | open | truncated | null
++};
++
++// ---------------------------------------------------------------------------
++// B(x_t) = -1/(4*pi) sum_j grad_r[j] grad_t G(x_j, x_t) areas[j].
++//
++// In the near band r_t - 1 < h the same locally-constant-density subtraction
++// as the potential solve is applied, anchored at the nearest source i*
++// (argmin R, found inside the same O(N) loop) and using the exact vector
++// moment integral grad_t G dS = -(4*pi/r_t^3) x_t from greens.hpp:
++//
++//   sum_{j != i*} (g_j - g_i*) gradG_j A_j  +  g_i* * moment
++//
++// The j = i* term of the subtracted sum is identically zero, so removing the
++// accumulated i* contribution afterwards cancels it exactly in floating point.
++// ---------------------------------------------------------------------------
++void eval_B(const SimState &state, double h, double xt, double yt, double zt,
++            double &Bx, double &By, double &Bz) {
++  const int N = state.n_surface;
++  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
++
++  // The kernel is only valid for r_t > 1; a stage point at or below the
++  // surface (possible only with hand-tuned step/termination radii) returns
++  // B = 0, which the tracer reports as a null termination instead of NaNs.
++  if (rt <= 1.0) {
++    Bx = By = Bz = 0.0;
++    return;
++  }
++
++  const bool subtract = use_subtraction(rt, h);
++
++  double sx = 0, sy = 0, sz = 0; // sum_j g_j gradG_j A_j
++  double kx = 0, ky = 0, kz = 0; // sum_j gradG_j A_j (near band only)
++  int istar = -1;
++  double R2min = std::numeric_limits<double>::infinity();
++  double ax_star = 0, ay_star = 0, az_star = 0; // gradG_{i*} A_{i*}
++
++  for (int j = 0; j < N; ++j) {
++    double gx, gy, gz;
++    green_function_gradient(state.x[j], state.y[j], state.z[j], xt, yt, zt, gx,
++                            gy, gz);
++    const double A = state.areas[j];
++    sx += state.grad_r[j] * gx * A;
++    sy += state.grad_r[j] * gy * A;
++    sz += state.grad_r[j] * gz * A;
++
++    if (subtract) {
++      kx += gx * A;
++      ky += gy * A;
++      kz += gz * A;
++      const double dx = xt - state.x[j];
++      const double dy = yt - state.y[j];
++      const double dz = zt - state.z[j];
++      const double R2 = dx * dx + dy * dy + dz * dz;
++      if (R2 < R2min) {
++        R2min = R2;
++        istar = j;
++        ax_star = gx * A;
++        ay_star = gy * A;
++        az_star = gz * A;
++      }
++    }
++  }
++
++  if (subtract) {
++    const double g0 = state.grad_r[istar];
++    // Remove i* from both sums (exact cancellation of the near-singular term),
++    // then add the locally constant density evaluated with the exact moment.
++    sx -= g0 * ax_star;
++    sy -= g0 * ay_star;
++    sz -= g0 * az_star;
++    kx -= ax_star;
++    ky -= ay_star;
++    kz -= az_star;
++    const double m = -4.0 * M_PI / (rt * rt * rt);
++    sx += g0 * (m * xt - kx);
++    sy += g0 * (m * yt - ky);
++    sz += g0 * (m * zt - kz);
++  }
++
++  const double inv4pi = 1.0 / (4.0 * M_PI);
++  Bx = -inv4pi * sx;
++  By = -inv4pi * sy;
++  Bz = -inv4pi * sz;
++}
++
++// Reason a single-direction trace stopped.
++enum class Stop { footpoint, open, truncated, null_point };
++
++// Trace one direction (sign = +-1 along B) with fixed-step RK4 on
++// dx/ds = sign * B/|B|. Appends vertices AFTER the seed (the caller owns the
++// seed vertex); s starts at sign*ds. Returns the stop reason.
++Stop trace_direction(const SimState &state, double h, double sign,
++                     const std::array<double, 3> &seed, double ds, double r_end,
++                     double r_max, int max_steps, double b_floor,
++                     std::vector<Vertex> &out) {
++  double x = seed[0], y = seed[1], z = seed[2];
++
++  for (int step = 1; step <= max_steps; ++step) {
++    double bx, by, bz;
++    eval_B(state, h, x, y, z, bx, by, bz);
++    double bm = std::sqrt(bx * bx + by * by + bz * bz);
++    if (bm < b_floor)
++      return Stop::null_point;
++    const double k1x = sign * bx / bm, k1y = sign * by / bm,
++                 k1z = sign * bz / bm;
++
++    eval_B(state, h, x + 0.5 * ds * k1x, y + 0.5 * ds * k1y,
++           z + 0.5 * ds * k1z, bx, by, bz);
++    bm = std::sqrt(bx * bx + by * by + bz * bz);
++    if (bm < b_floor)
++      return Stop::null_point;
++    const double k2x = sign * bx / bm, k2y = sign * by / bm,
++                 k2z = sign * bz / bm;
++
++    eval_B(state, h, x + 0.5 * ds * k2x, y + 0.5 * ds * k2y,
++           z + 0.5 * ds * k2z, bx, by, bz);
++    bm = std::sqrt(bx * bx + by * by + bz * bz);
++    if (bm < b_floor)
++      return Stop::null_point;
++    const double k3x = sign * bx / bm, k3y = sign * by / bm,
++                 k3z = sign * bz / bm;
++
++    eval_B(state, h, x + ds * k3x, y + ds * k3y, z + ds * k3z, bx, by, bz);
++    bm = std::sqrt(bx * bx + by * by + bz * bz);
++    if (bm < b_floor)
++      return Stop::null_point;
++    const double k4x = sign * bx / bm, k4y = sign * by / bm,
++                 k4z = sign * bz / bm;
++
++    x += (ds / 6.0) * (k1x + 2 * k2x + 2 * k3x + k4x);
++    y += (ds / 6.0) * (k1y + 2 * k2y + 2 * k3y + k4y);
++    z += (ds / 6.0) * (k1z + 2 * k2z + 2 * k3z + k4z);
++
++    // Store the field at the accepted vertex (one extra evaluation per step;
++    // reusing k1 of the NEXT step would save it but tangles the loop).
++    eval_B(state, h, x, y, z, bx, by, bz);
++    out.push_back({sign * step * ds, x, y, z, bx, by, bz});
++
++    const double r = std::sqrt(x * x + y * y + z * z);
++    if (r < r_end)
++      return Stop::footpoint;
++    if (r > r_max)
++      return Stop::open;
++  }
++  return Stop::truncated;
++}
++
++std::string classify(Stop backward, Stop forward) {
++  if (backward == Stop::footpoint && forward == Stop::footpoint)
++    return "closed";
++  if (backward == Stop::open || forward == Stop::open)
++    return "open";
++  if (backward == Stop::null_point || forward == Stop::null_point)
++    return "null";
++  return "truncated";
++}
++
++std::vector<std::array<double, 3>> make_seeds(const RunConfig &cfg,
++                                              const SimState &state,
++                                              double r_seed) {
++  std::vector<std::array<double, 3>> seeds;
++
++  if (cfg.fieldline_seed_mode == "grid") {
++    // Cell-centred in colatitude so no seed sits exactly on a pole.
++    for (int i = 0; i < cfg.fieldline_n_theta; ++i) {
++      const double theta = M_PI * (i + 0.5) / cfg.fieldline_n_theta;
++      for (int k = 0; k < cfg.fieldline_n_phi; ++k) {
++        const double phi = 2.0 * M_PI * k / cfg.fieldline_n_phi;
++        seeds.push_back({r_seed * std::sin(theta) * std::cos(phi),
++                         r_seed * std::sin(theta) * std::sin(phi),
++                         r_seed * std::cos(theta)});
++      }
++    }
++    return seeds;
++  }
++
++  if (cfg.fieldline_seed_mode == "flux") {
++    // Seed above the strongest-flux surface points, |B_r| * area descending.
++    std::vector<int> order(state.n_surface);
++    std::iota(order.begin(), order.end(), 0);
++    std::sort(order.begin(), order.end(), [&](int a, int b) {
++      return std::abs(state.grad_r[a]) * state.areas[a] >
++             std::abs(state.grad_r[b]) * state.areas[b];
++    });
++    const int n = std::min<int>(cfg.fieldline_n_seeds, state.n_surface);
++    for (int i = 0; i < n; ++i) {
++      const int j = order[i];
++      seeds.push_back(
++          {r_seed * state.x[j], r_seed * state.y[j], r_seed * state.z[j]});
++    }
++    return seeds;
++  }
++
++  throw std::runtime_error("fieldline_seed_mode must be grid or flux, got: " +
++                           cfg.fieldline_seed_mode);
++}
++
++void write_lines(const std::string &path,
++                 const std::vector<FieldLine> &lines) {
++  const std::filesystem::path out(path);
++  const auto parent = out.parent_path();
++  if (!parent.empty())
++    std::filesystem::create_directories(parent);
++
++  std::ofstream f(path);
++  if (!f.is_open())
++    throw std::runtime_error("Cannot open fieldline output file: " + path);
++  f << std::scientific
++    << std::setprecision(std::numeric_limits<double>::max_digits10);
++  f << "line_id,s,x,y,z,bx,by,bz\n";
++  for (std::size_t id = 0; id < lines.size(); ++id)
++    for (const Vertex &v : lines[id].vertices)
++      f << id << "," << v.s << "," << v.x << "," << v.y << "," << v.z << ","
++        << v.bx << "," << v.by << "," << v.bz << "\n";
++
++  // Per-line manifest, mirroring the _shells.txt pattern of output_module.
++  const std::string manifest_path =
++      (parent / out.stem()).string() + "_lines.txt";
++  std::ofstream m(manifest_path);
++  if (!m.is_open())
++    throw std::runtime_error("Cannot open fieldline manifest: " +
++                             manifest_path);
++  m << "# line_id  status  n_points  seed_x  seed_y  seed_z\n"
++    << std::scientific
++    << std::setprecision(std::numeric_limits<double>::max_digits10);
++  for (std::size_t id = 0; id < lines.size(); ++id)
++    m << id << " " << lines[id].status << " " << lines[id].vertices.size()
++      << " " << lines[id].seed[0] << " " << lines[id].seed[1] << " "
++      << lines[id].seed[2] << "\n";
++
++  std::cout << lines.size() << " field lines written to " << path
++            << " (manifest: " << manifest_path << ")\n";
++}
++
++} // namespace
++
++void FieldlineModule::execute(const RunConfig &cfg, SimState &state) {
++  const int N = state.n_surface;
++  if (N == 0)
++    throw std::runtime_error(
++        "fieldline_trace: no surface grid; run latlon_grid or icos_grid "
++        "first");
++  if (state.z.empty())
++    throw std::runtime_error("fieldline_trace: grid has no z coordinates");
++  if (static_cast<int>(state.grad_r.size()) != N)
++    throw std::runtime_error(
++        "fieldline_trace: grad_r not populated; run boundary_conds or the "
++        "magnetogram modules first");
++
++  // Net monopole flux cannot be represented by the exterior kernel and makes
++  // every line spuriously open; warn rather than fail.
++  double flux = 0.0, btot = 0.0, bmax = 0.0;
++  for (int j = 0; j < N; ++j) {
++    flux += state.grad_r[j] * state.areas[j];
++    btot += state.areas[j];
++    bmax = std::max(bmax, std::abs(state.grad_r[j]));
++  }
++  if (std::abs(flux / btot) > 1e-10 * bmax)
++    std::cout << "\n[fieldline_trace] warning: net monopole flux "
++              << flux / btot
++              << " in boundary data; consider remove_monopole true\n";
++
++  // Auto scales from the mean surface point spacing (see structs.hpp).
++  const double h = std::sqrt(4.0 * M_PI / N);
++  const double r_seed =
++      cfg.fieldline_r_seed > 0.0 ? cfg.fieldline_r_seed : 1.0 + h;
++  const double ds = cfg.fieldline_step > 0.0 ? cfg.fieldline_step : 0.25 * h;
++  const double r_end =
++      cfg.fieldline_r_end > 0.0 ? cfg.fieldline_r_end : 1.0 + 0.5 * h;
++  const double b_floor = 1e-14 * bmax;
++
++  const auto seeds = make_seeds(cfg, state, r_seed);
++  std::vector<FieldLine> lines(seeds.size());
++
++#pragma omp parallel for schedule(dynamic) default(none)                       \
++    shared(seeds, lines, state, cfg, h, ds, r_end, b_floor)
++  for (std::size_t i = 0; i < seeds.size(); ++i) {
++    FieldLine &line = lines[i];
++    line.seed = seeds[i];
++
++    // Backward half (against B), reversed so s increases along the line,
++    // then the seed vertex at s = 0, then the forward half.
++    std::vector<Vertex> back;
++    const Stop sb = trace_direction(state, h, -1.0, seeds[i], ds, r_end,
++                                    cfg.fieldline_r_max,
++                                    cfg.fieldline_max_steps, b_floor, back);
++    std::reverse(back.begin(), back.end());
++    line.vertices = std::move(back);
++
++    double bx, by, bz;
++    eval_B(state, h, seeds[i][0], seeds[i][1], seeds[i][2], bx, by, bz);
++    line.vertices.push_back(
++        {0.0, seeds[i][0], seeds[i][1], seeds[i][2], bx, by, bz});
++
++    const Stop sf = trace_direction(state, h, 1.0, seeds[i], ds, r_end,
++                                    cfg.fieldline_r_max,
++                                    cfg.fieldline_max_steps, b_floor,
++                                    line.vertices);
++
++    line.status = classify(sb, sf);
++  }
++
++  write_lines(cfg.fieldline_output_file, lines);
++}
+diff --git a/src/modules/potential_module.cpp b/src/modules/potential_module.cpp
+index a35ec67..7ad02e1 100644
+--- a/src/modules/potential_module.cpp
++++ b/src/modules/potential_module.cpp
+@@ -1,63 +1,10 @@
+ #include "modules/potential_module.hpp"
++#include "greens.hpp"
+ #include "grid3d.hpp"
+ #include <cmath>
+ 
+-// ---------------------------------------------------------------------------
+-// Green's function kernel G(x', x) for the exterior spherical boundary
+-// integral, with the SOURCE ON THE UNIT SPHERE (|x'| = 1) and the target at an
+-// arbitrary radius r_t >= 1.
+-//
+-// Expanding the exterior Neumann Green's function in Legendre polynomials,
+-//
+-//   G = sum_l (2l+1)/(l+1) * P_l(cos gamma) / r_t^(l+1)
+-//
+-// and splitting (2l+1)/(l+1) = 2 - 1/(l+1) gives the closed form
+-//
+-//   G = 2/R - ln(1 + R - r_t*cos gamma) + ln(r_t*(1 - cos gamma))
+-//
+-// with R = |x - x'| and gamma the angle between x and x'. The 2/R piece comes
+-// from the generating function sum_l P_l t^l = 1/sqrt(1-2ut+t^2) at t = 1/r_t;
+-// the logarithm from its integral over t. (The r_t inside the second logarithm
+-// used to be written r_s; the two coincide on the surface, which is why the
+-// surface-only solver was correct, but off-surface the r_s form is short by
+-// ln(r_t).)
+-//
+-// That two-logarithm form is NOT usable off the surface: at cos gamma = 1 --
+-// a target sitting directly above a source point, which happens for every
+-// target on every shell -- both logarithms diverge and their finite difference
+-// evaluates to inf - inf = NaN.
+-//
+-// Substituting s = 1 - cos gamma and rationalising removes the cancellation
+-// entirely. With R^2 = (r_t-1)^2 + 2*r_t*s,
+-//
+-//   1 + R - r_t*cos gamma = R - (r_t-1) + r_t*s = r_t*s * [2/(R+r_t-1) + 1]
+-//
+-// so the ratio inside the logarithm collapses to a form with no singular
+-// factors at all:
+-//
+-//   G = 2/R + ln( (R + r_t - 1) / (R + r_t + 1) )
+-//
+-// This is algebraically identical to the expression above (verified against a
+-// direct Legendre summation), is finite and well conditioned for every
+-// cos gamma including 1, and needs neither the dot product nor cos gamma. The
+-// only remaining singularity is the genuine one at R = 0, r_t = 1, i.e. a
+-// source coincident with a surface target. That term is never evaluated: see
+-// the singularity-subtraction note below, where it drops out exactly.
+-//
+-// The body is pure arithmetic (no I/O, no exceptions, no std:: containers) so
+-// it can be tagged KOKKOS_INLINE_FUNCTION as-is during the Kokkos port. A
+-// source-surface (PFSS) kernel would be swapped in behind this same signature.
+-// ---------------------------------------------------------------------------
+-static double green_function(double xs, double ys, double zs, double xt,
+-                             double yt, double zt) {
+-  const double R = std::sqrt((xs - xt) * (xs - xt) + (ys - yt) * (ys - yt) +
+-                             (zs - zt) * (zs - zt));
+-
+-  // Target radius; the source is on the unit sphere by construction.
+-  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
+-
+-  return (2 / R) + std::log((R + rt - 1) / (R + rt + 1));
+-}
++// The Green's function kernel and its derivation live in greens.hpp, shared
++// with the field-line tracer.
+ 
+ // ---------------------------------------------------------------------------
+ // Singularity subtraction (near field only)
+@@ -104,9 +51,9 @@ static double green_function(double xs, double ys, double zs, double xt,
+ //   plain       4.4e-3    3.1e-4    2.9e-5    3.0e-6
+ //   subtracted  2.0e-4    2.2e-4    2.2e-4    2.2e-4
+ //
+-// so subtraction wins by ~20x below h and loses by ~10x above it.
++// so subtraction wins by ~20x below h and loses by ~10x above it. The band
++// criterion itself (use_subtraction) lives in greens.hpp.
+ // ---------------------------------------------------------------------------
+-static bool use_subtraction(double rt, double h) { return (rt - 1.0) < h; }
+ 
+ // ---------------------------------------------------------------------------
+ // Evaluate the boundary integral at every target point of the 3-D grid:

@@ -1,0 +1,8 @@
+3ef97bbfa285b488127477fa5e7a1a7002bcbf6f
+Add Y_4^3 spherical harmonic initial condition
+
+B_r = 5 z x (x^2 - 3y^2), the l=4 m=3 real spherical harmonic with
+the (l+1) radial prefactor. Select via initial_conditions y43.
+
+Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+

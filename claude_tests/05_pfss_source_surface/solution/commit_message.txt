@@ -1,0 +1,47 @@
+11eb3bf230ff45116ff99a2729448b3094509476
+Add a source-surface (PFSS) kernel
+
+The solver imposed psi -> 0 at infinity: a current-free open model, not the
+PFSS boundary condition every coronal-connectivity application assumes.
+source_surface_radius now closes the domain at r = R_ss with B_theta = B_phi = 0.
+
+The multiplier M_l(r) = [R_ss^(2l+1)/r^(l+1) - r^l] / [l + (l+1)R_ss^(2l+1)] has
+no elementary closed form, but its difference from the open multiplier converges
+geometrically at rate r/R_ss^2, so the kernel is the existing closed form plus a
+correction series truncated at L = ceil(39/ln(R_ss^2/r)) -- 22 to 43 terms at
+R_ss = 2.5. This truncates a smooth analytic remainder at machine precision, not
+the boundary data, so the full-resolution magnetogram still enters untruncated.
+
+Two properties keep the rest of the solver untouched: the correction is analytic
+throughout 1 <= r <= R_ss, so all singular behaviour stays in the open kernel and
+singularity subtraction carries over verbatim; and the vector moment is unchanged
+because the -1/R_ss offset differentiates away. Only the scalar moment moves,
+4*pi/r_t -> 4*pi*(1/r_t - 1/R_ss).
+
+Textbook forms of C_l and C_l' overflow past l ~ 350, so both are evaluated from
+a multiplicative recurrence in q = R_ss^-(2l+1) that stays bounded and underflows
+gracefully. Verified against the textbook forms to 4e-15 relative.
+
+Validation:
+  * G_ss(R_ss, u) vanishes identically, so psi and both tangential components are
+    exactly zero on the outermost shell: 2e-18 / 9e-18 / 1e-17 against
+    B_r = 5.9e-3. This also confirms the truncation length.
+  * Against the analytic PFSS reference (y43, uniform): the same ladder as the
+    open kernel -- O(h^2) surface potential, O(h) surface tangential field,
+    superalgebraic off the surface.
+  * source_surface_radius 1e6 reproduces the open solve to 3e-15 off the surface.
+  * Traced field lines put the dipole open/closed boundary between 50.5 and 51.5
+    degrees, bracketing the analytic PFSS cusp at 50.64.
+  * 44 of 45 existing namelists are bit-identical. namelist_latlon_3d differs by
+    at most 8.3e-17 absolute (2.7e-15 relative) in the potential column; with
+    -ffp-contract=off it too is bit-identical, so the delta is FMA contraction in
+    the restructured loop, not a change in behaviour.
+
+exact_potential and exact_tangential_field now carry the M_l scaling so PFSS runs
+have a ground truth. shifted_dipole is not a single harmonic about the origin and
+has no closed-form PFSS solution, so both throw rather than emit a wrong
+reference. The field-line tracer takes R_ss as its escape radius: reaching it is
+the PFSS definition of an open line.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+

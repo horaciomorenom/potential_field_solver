@@ -1,0 +1,51 @@
+09b09057482cc89cd365bb483672778b63631768
+Add singularity subtraction and a Gauss-Legendre grid
+
+Two independent improvements to accuracy at the source surface, where the
+solver converged only at first order in h.
+
+Fix 1 -- singularity subtraction (potential_module.cpp).
+
+The kernel has an exactly known zeroth moment: since G is diagonal in spherical
+harmonics with multiplier (2l+1)/[(l+1) r^(l+1)] and int(P_l dS) = 4 pi delta_l0,
+
+    int_{S^2} G(x_t, y) dS(y) = 4 pi / r_t
+
+Adding and subtracting a locally constant density and evaluating its
+contribution with that identity instead of the quadrature cancels the
+near-singular error pointwise. The first-order error was never the self cell --
+which was already analytic -- but the ring of near neighbours: quadraturing the
+kernel alone gives 4 pi - 0.54 at N = 3200, a 13% error converging as O(h).
+
+Applied only where r_t - 1 < h, h = sqrt(4 pi / N). Farther out it hurts, since
+the constant-density sum is itself poorly resolved at moderate radius while the
+oscillatory B_r lets aliasing errors cancel; the crossover is at r - 1 ~ h and
+was verified resolution-independent at N = 512, 1152 and 2048.
+
+No self-interaction term is needed in either branch, so the spherical-cap
+self_potential() is removed: subtraction replaces an approximation rather than
+adding one. Surface rate goes 1.0 -> 1.83; every analytic case in the repo
+improves by 80-758x, icosahedral included. Shells above the band are unchanged
+bit for bit, and the dr >~ h restriction on the radial grid is lifted.
+
+Fix 2 -- gauss_legendre grid type (latlon_grid_module.cpp).
+
+Despite the equiangular nodes, "uniform" is not Gauss-Legendre: it is the
+midpoint rule with the Jacobian folded into the weight, and it integrates
+neither a constant nor a degree-2 harmonic exactly. At Ntheta = 16 the weights
+miss 4 pi by 2e-2 and int(Y60 dS) by 3.5e-1; the new rule is exact to degree
+2*Ntheta-1.
+
+Order of operations matters: a better rule achieves nothing alone, because the
+O(h) singular error dominates the O(h^2) quadrature error -- gauss_legendre
+without subtraction performs identically to uniform. Together they give third
+order, 5.27e-5 at N = 3200 against 3.14e-2 originally, a factor of 596.
+
+tangential_field rejects the new grid rather than silently misbehaving: its
+finite differences hardcode dtheta = pi/Ntheta and Gauss-Legendre rows are not
+equispaced in theta. The convergence driver drops the module on that grid.
+
+notes/surface_convergence.pdf documents the diagnosis and the measurements.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
