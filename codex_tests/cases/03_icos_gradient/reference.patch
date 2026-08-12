@@ -1,0 +1,189 @@
+diff --git a/src/include/modules/tangential_field_module.hpp b/src/include/modules/tangential_field_module.hpp
+index 09e1358..180ef1f 100644
+--- a/src/include/modules/tangential_field_module.hpp
++++ b/src/include/modules/tangential_field_module.hpp
+@@ -1,9 +1,12 @@
+ #pragma once
+ #include "modules/base_module.hpp"
+ 
+-// Computes tangential magnetic field components (grad_phi and grad_theta) 
+-// from scalar potential using centered finite difference scheme.
+-// Only works with lat-lon grids - throws error for icosahedral grids.
++// Computes tangential magnetic field components (grad_phi and grad_theta)
++// from the scalar potential, dispatching on cfg.grid_type:
++//   - lat-lon grids ("uniform", "uniform_cos_theta"): centered finite
++//     differences in theta/phi.
++//   - icosahedral grid ("icosahedral"): per-point least-squares gradient fit
++//     using the adjacency list in state.neighbors.
+ class TangentialFieldModule : public SimModule {
+ public:
+     void execute(const RunConfig &cfg, SimState &state) override;
+diff --git a/src/modules/exact_tangential_field_module.cpp b/src/modules/exact_tangential_field_module.cpp
+index 853107f..021dbab 100644
+--- a/src/modules/exact_tangential_field_module.cpp
++++ b/src/modules/exact_tangential_field_module.cpp
+@@ -95,11 +95,17 @@ static void exact_tangential_shifted_dipole(SimState &state) {
+     const double z_ph = 0.0;
+ 
+     const double dot_th = dx * x_th + y * y_th + z * z_th;
+-    const double dot_ph = dx * x_ph + y * y_ph + z * z_ph;
++    // dot_ph = dx*x_ph + y*y_ph + z*z_ph factors as sin_theta * x0 * sin_phi,
++    // so the 1/sin(theta) metric factor cancels analytically. Using the
++    // cancelled form keeps grad_phi finite at the poles (sin_theta = 0), where
++    // it conventionally vanishes (sin_phi = 0 via the phi = 0 fallback).
++    (void)x_ph;
++    (void)y_ph;
++    (void)z_ph;
+ 
+     state.grad_theta[i] = z_th / D3 - 3.0 * z * dot_th / D5;
+-    // (1/sin(theta)) d(psi)/dphi
+-    state.grad_phi[i] = (z_ph / D3 - 3.0 * z * dot_ph / D5) / sin_theta;
++    // (1/sin(theta)) d(psi)/dphi, with the sin(theta) cancelled.
++    state.grad_phi[i] = -3.0 * z * x0 * sin_phi / D5;
+   }
+ }
+ 
+diff --git a/src/modules/tangential_field_module.cpp b/src/modules/tangential_field_module.cpp
+index 6b41ee5..6a2f5a9 100644
+--- a/src/modules/tangential_field_module.cpp
++++ b/src/modules/tangential_field_module.cpp
+@@ -2,32 +2,11 @@
+ #include <cmath>
+ #include <stdexcept>
+ 
+-void TangentialFieldModule::execute(const RunConfig &cfg, SimState &state) {
+-  // Check that this module is not used with icosahedral grids
+-  bool using_icos_grid = false;
+-  for (const auto &module_name : cfg.modules) {
+-    if (module_name == "icos_grid") {
+-      using_icos_grid = true;
+-      break;
+-    }
+-  }
+-
+-  if (using_icos_grid) {
+-    throw std::runtime_error(
+-        "TangentialFieldModule: Cannot be used with icosahedral grids. "
+-        "Please remove 'icos_grid' from the modules list in the namelist.");
+-  }
+-
+-  // Check that this module is used with lat-lon grid types
+-  if (cfg.grid_type != "uniform" && cfg.grid_type != "uniform_cos_theta") {
+-    throw std::runtime_error(
+-        "TangentialFieldModule: This module only supports lat-lon grids. "
+-        "Please use either 'uniform' or 'uniform_cos_theta' for grid_type.");
+-  }
+-
+-  if (state.point_count == 0) {
+-    return;
+-  }
++// Lat-lon (structured) tangential field: centered finite differences of the
++// scalar potential in theta and phi, with the 1/sin(theta) metric factor on the
++// azimuthal component and one-sided differences at the polar rows.
++static void compute_tangential_latlon(const RunConfig &cfg, SimState &state) {
++  (void)cfg;
+ 
+   const int Ntheta = std::sqrt(state.point_count / 2.0);
+   const int Nphi = 2 * Ntheta;
+@@ -86,3 +65,101 @@ void TangentialFieldModule::execute(const RunConfig &cfg, SimState &state) {
+     }
+   }
+ }
++
++// Icosahedral (unstructured) tangential field: per-point least-squares fit of
++// the surface gradient from the potential differences to each adjacent point in
++// state.neighbors. The gradient is fit in the local orthonormal tangent basis
++// (e_theta, e_phi), so the recovered components are directly grad_theta and
++// grad_phi (the latter already carries the 1/sin(theta) metric), matching the
++// lat-lon convention.
++static void compute_tangential_icosahedral(const RunConfig &cfg,
++                                           SimState &state) {
++  (void)cfg;
++
++  const int N = state.point_count;
++
++  if (static_cast<int>(state.neighbors.size()) < N) {
++    throw std::runtime_error(
++        "TangentialFieldModule: state.neighbors is empty/undersized for the "
++        "icosahedral grid. Run the icos_grid module before tangential_field.");
++  }
++
++  state.grad_phi.assign(N, 0.0);
++  state.grad_theta.assign(N, 0.0);
++
++  const double eps = 1e-12;
++
++  for (int i = 0; i < N; ++i) {
++    const double xi = state.x[i];
++    const double yi = state.y[i];
++    const double zi = state.z[i];
++
++    // Local orthonormal tangent basis at point i (unit sphere).
++    // theta = colatitude (cos_theta = z), phi = atan2(y, x).
++    const double cos_t = zi;
++    const double sin_t = std::sqrt(std::max(0.0, 1.0 - cos_t * cos_t));
++
++    // Local longitude. At the poles (sin_t = 0) phi is undefined; fall back to
++    // the phi = 0 convention (cos_p = 1, sin_p = 0), which still yields a valid
++    // orthonormal tangent basis there so the least-squares fit can run. This
++    // matches the convention used by the exact tangential field.
++    const double cos_p = (sin_t > eps) ? xi / sin_t : 1.0;
++    const double sin_p = (sin_t > eps) ? yi / sin_t : 0.0;
++
++    // e_theta points toward increasing colatitude, e_phi toward increasing
++    // longitude; both unit length and orthogonal to the radial direction.
++    const double et_x = cos_t * cos_p;
++    const double et_y = cos_t * sin_p;
++    const double et_z = -sin_t;
++
++    const double ep_x = -sin_p;
++    const double ep_y = cos_p;
++    const double ep_z = 0.0;
++
++    // Accumulate the symmetric 2x2 normal equations for (g_theta, g_phi):
++    //   [Saa Sac][g_theta]   [Sab]
++    //   [Sac Scc][g_phi  ] = [Scb]
++    double Saa = 0.0, Sac = 0.0, Scc = 0.0, Sab = 0.0, Scb = 0.0;
++
++    for (int j : state.neighbors[i]) {
++      const double dx = state.x[j] - xi;
++      const double dy = state.y[j] - yi;
++      const double dz = state.z[j] - zi;
++
++      const double a = dx * et_x + dy * et_y + dz * et_z; // d . e_theta
++      const double c = dx * ep_x + dy * ep_y + dz * ep_z; // d . e_phi
++      const double b = state.potential[j] - state.potential[i];
++
++      Saa += a * a;
++      Sac += a * c;
++      Scc += c * c;
++      Sab += a * b;
++      Scb += c * b;
++    }
++
++    const double det = Saa * Scc - Sac * Sac;
++    if (std::abs(det) < eps) {
++      // Degenerate neighbor configuration; leave gradient at zero.
++      continue;
++    }
++
++    state.grad_theta[i] = (Scc * Sab - Sac * Scb) / det;
++    state.grad_phi[i] = (Saa * Scb - Sac * Sab) / det;
++  }
++}
++
++void TangentialFieldModule::execute(const RunConfig &cfg, SimState &state) {
++  if (state.point_count == 0) {
++    return;
++  }
++
++  if (cfg.grid_type == "uniform" || cfg.grid_type == "uniform_cos_theta") {
++    compute_tangential_latlon(cfg, state);
++  } else if (cfg.grid_type == "icosahedral") {
++    compute_tangential_icosahedral(cfg, state);
++  } else {
++    throw std::runtime_error(
++        "TangentialFieldModule: unsupported grid_type '" + cfg.grid_type +
++        "'. Supported: 'uniform', 'uniform_cos_theta', 'icosahedral'.");
++  }
++}

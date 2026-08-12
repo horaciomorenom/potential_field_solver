@@ -1,0 +1,20 @@
+# Namelist for icosahedral grid with shifted dipole boundary condition 
+
+# Grid parameters
+grid_type icosahedral   # uniform | uniform_cos_theta | icosahedral
+
+# Icosahedral grid: refinement levels (point count = 10*4^(levels-1) + 2)
+icos_levels 7
+
+# Boundary conditions: dipole, tilted_dipole, shifted_dipole
+boundary_conditions tilted_dipole
+
+# Pipeline: build grid -> set grad_r -> compute psi 
+# -> compute tangential_field -> write output
+
+modules icos_grid boundary_conds potential tangential_field output
+
+# Output
+write_output true
+output_file outputs/solver/results_ico_tilted_dipole.csv
+ 

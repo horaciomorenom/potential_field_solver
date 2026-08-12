@@ -1,0 +1,10 @@
+{
+  "id": "01_exact_potential",
+  "title": "Add an analytic exact-potential module",
+  "difficulty": 1,
+  "baseline_commit": "fd26cd82377de770f298f784d622de4cd20a622e",
+  "historical_target_commit": "b7138ce4e3a1fae3fc7ea7e40aa82597fea4be73",
+  "maximum_score": 100,
+  "expected_runtime_seconds": 15,
+  "external_data_required": false
+}

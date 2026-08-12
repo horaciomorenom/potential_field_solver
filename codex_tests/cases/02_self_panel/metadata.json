@@ -1,0 +1,10 @@
+{
+  "id": "02_self_panel",
+  "title": "Add the analytic singular self-panel contribution",
+  "difficulty": 2,
+  "baseline_commit": "34afa7b72b5bd73fc44e4b395b061f993d25494f",
+  "historical_target_commit": "14ff7f1e4a925b2c8439714bd60fc58de6d2a5ec",
+  "maximum_score": 100,
+  "expected_runtime_seconds": 15,
+  "external_data_required": false
+}

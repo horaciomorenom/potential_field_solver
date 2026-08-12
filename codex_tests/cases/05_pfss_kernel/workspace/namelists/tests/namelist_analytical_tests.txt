@@ -1,0 +1,16 @@
+# Analytical verification tests for tangential field module
+
+# Test case 1: Zero potential field (should yield zero gradients)
+point_count 162
+grid_type uniform
+boundary_conditions dipole
+modules latlon_grid boundary_conds potential b_field output
+write_output true
+output_file outputs/tests/test_analytical_zero.csv
+
+# The following would need analytical solutions:
+# Test case 2: Linear in theta field (potential = sin(theta)) 
+# This would require a custom implementation to set up the exact potential field
+#
+# Test case 3: Linear in phi field (potential = phi)
+# This would also require setting up specific potential values to test the grad_phi computation

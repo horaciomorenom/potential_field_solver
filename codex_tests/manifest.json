@@ -1,0 +1,18 @@
+{
+  "suite": "potential_field_solver_llm_benchmarks",
+  "version": 1,
+  "ordered_cases": [
+    "01_exact_potential",
+    "02_self_panel",
+    "03_icos_gradient",
+    "04_radial_grid_3d",
+    "05_pfss_kernel"
+  ],
+  "candidate_task_count": 10,
+  "selected_case_count": 5,
+  "scoring": {
+    "maximum_per_case": 100,
+    "maximum_total": 500,
+    "reference_solution_required_score": 100
+  }
+}

@@ -1,0 +1,410 @@
+# potential_field_solver
+
+A minimal C++ simulation framework for potential-field problems on structured and spherical grids. Modelled after [fast-sphere-sums](https://github.com/cygnari/fast-sphere-sums).
+
+## Building
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+Requires a C++17 compiler and **zlib** (`find_package(ZLIB REQUIRED)` — used to
+read gzipped FITS magnetograms).
+
+The executable is placed at `build/executables/potential_solver`.
+
+---
+
+## Running
+
+```bash
+./build/executables/potential_solver                                   # uses namelist.txt in cwd
+./build/executables/potential_solver namelists/solver/namelist_ico.txt # explicit config file
+```
+
+Run from the repo root (input and output paths in the namelists are resolved
+relative to the working directory). There is no default `namelist.txt` in the
+repo — pass one of the provided namelists explicitly. They live under
+`namelists/`, grouped by purpose: `namelists/solver/` (`namelist_ico.txt`,
+`namelist_latlon.txt`, `namelist_magnetogram.txt`), `namelists/exact/`
+(`namelist_exact_ico.txt`, `namelist_exact_latlon.txt`), and `namelists/tests/`.
+Solver output CSVs are written under `outputs/<category>/` (gitignored; created
+automatically).
+
+---
+
+## Configuration — namelist
+
+Every run is controlled by a plain-text namelist. Lines starting with `#` are comments.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `point_count` | int | 256 | Target grid points (sizes the lat-lon grid) |
+| `grid_type` | string | `uniform` | Grid type — meaning depends on the grid module (see below) |
+| `icos_levels` | int | 3 | Icosahedral refinement levels (see below) |
+| `boundary_conditions` | string | `dipole` | Boundary condition type (see below) |
+| `tolerance` | double | 1e-6 | Solver convergence tolerance |
+| `max_iterations` | int | 1000 | Maximum solver iterations |
+| `magnetogram_file` | string | — | Path to a gzipped FITS magnetogram |
+| `interp_method` | string | `bilinear` | Magnetogram remap method (`bilinear` \| `conservative`) |
+| `remove_monopole` | bool | `true` | Subtract the area-weighted mean B_r after loading a magnetogram (the Green's function assumes zero net signed flux) |
+| `write_output` | bool | true | Write results CSV |
+| `output_file` | string | `results.csv` | Output file path |
+| `modules` | list | — | Pipeline stages, space-separated, in execution order |
+
+> Note: keys that are not recognised by the parser (e.g. `integration_method`,
+> still present in some example namelists) are silently ignored — see
+> `read_namelist` in `src/io_utils.cpp` for the authoritative key list.
+
+**`grid_type` meaning is module-dependent:**
+
+| Grid module | Accepted `grid_type` values |
+|---|---|
+| `latlon_grid` | `uniform` (uniform in θ) \| `uniform_cos_theta` (equal-area) |
+| `icos_grid` | ignored (always icosahedral) |
+
+**Icosahedral point counts** (`10 × 4^(levels−1) + 2`):
+
+| `icos_levels` | Points |
+|---|---|
+| 1 | 12 |
+| 2 | 42 |
+| 3 | 162 |
+| 4 | 642 |
+| 5 | 2 562 |
+| 6 | 10 242 |
+
+---
+
+## Pipeline
+
+The pipeline is a linear sequence of modules defined by the `modules` key in the namelist. At startup the executable reads the config, then calls `execute(cfg, state)` on each named module in order.
+
+```
+namelist.txt
+     │
+     ▼
+ RunConfig         (read once, immutable during the run)
+     │
+     ▼
+ SimState ──► [module 1] ──► [module 2] ──► … ──► [module N]
+```
+
+### `RunConfig`  (`src/include/structs.hpp`)
+
+Immutable view of the namelist. Every module receives a `const RunConfig&` — it can read parameters but not change them.
+
+```cpp
+struct RunConfig {
+    int point_count = 256;
+    std::string grid_type = "uniform";
+    int icos_levels = 3;
+    std::string boundary_conds = "dipole";   // key is "boundary_conditions"
+    double tolerance = 1e-6;
+    int max_iterations = 1000;
+    bool write_output = true;
+    std::string output_file = "results.csv";
+    std::string magnetogram_file;           // path to gzipped FITS magnetogram
+    std::string interp_method;              // bilinear | conservative
+    std::vector<std::string> modules;       // pipeline execution order
+};
+```
+
+### `SimState`  (`src/include/structs.hpp`)
+
+Mutable state passed by reference through the whole pipeline. Each module reads whatever it needs and writes whatever it produces.
+
+```cpp
+struct SimState {
+    // Grid coordinates (z == 0 for planar grids)
+    std::vector<double> x, y, z;
+
+    // Quadrature weights (sphere areas, line spacings, …)
+    std::vector<double> areas;
+
+    // Field arrays
+    std::vector<double> potential;   // scalar potential ψ
+    std::vector<double> grad_r;      // radial component of grad(ψ)      — normal derivative ∂ψ/∂n
+    std::vector<double> grad_phi;    // azimuthal component of grad(ψ)   — longitude direction
+    std::vector<double> grad_theta;  // polar component of grad(ψ)        — co-latitude direction
+
+    int    point_count    = 0;
+    double solve_residual = 0.0;
+};
+```
+
+---
+
+## Built-in modules
+
+| Name | Class | What it does |
+|---|---|---|
+| `latlon_grid` | `LatLonGridModule` | 2D latitude-longitude grid on the unit sphere, fills `x y z areas` |
+| `icos_grid` | `IcosGridModule` | Icosahedral grid on the unit sphere, fills `x y z areas` |
+| `boundary_conds` | `BoundaryCondsModule` | Sets `grad_r` from an analytic boundary condition (see below) |
+| `magnetogram` | `MagnetogramModule` | Reads a gzipped FITS magnetogram, builds a matching equal-area grid **and** sets `grad_r` in one step |
+| `magnetogram_interp` | `MagnetogramInterpModule` | Remaps a FITS magnetogram onto the existing grid (`bilinear` or `conservative`) |
+| `potential` | `PotentialModule` | Evaluates the boundary integral Ψ = 1/(4π) Σ (∂Ψ/∂n) G dS via direct quadrature |
+| `exact_potential` | `ExactPotentialModule` | Sets `potential` from an analytic formula (ground-truth reference) |
+| `tangential_field` | `TangentialFieldModule` | Computes the tangential field components `grad_phi` `grad_theta` from `potential` by finite differences (lat-lon grids only) |
+| `exact_tangential_field` | `ExactTangentialFieldModule` | Sets `grad_phi` `grad_theta` from analytic derivatives of the potential (ground-truth reference; any grid) |
+| `output` | `OutputModule` | Writes all fields to CSV |
+
+### Boundary conditions (`boundary_conditions` key)
+
+Set by `BoundaryCondsModule`. All conditions set `grad_r` = the radial component of the magnetic field B_r = −∂ψ/∂r on the unit sphere.
+
+| Value | Formula for `grad_r` |
+|---|---|
+| `dipole` | 2 cos θ = 2z |
+| `tilted_dipole` | 2(x sin α + z cos α), α = 45° from +z toward +x |
+| `shifted_dipole` | source at r₀ = (½, 0, 0), m = ẑ:  z·(3x·dx + 3y² − D² + 3z²)/D⁵, dx = x−½, D = \|r−r₀\| |
+| `y43` | 5·z·x(x²−3y²) — radial field of the real spherical harmonic Y₄³ (B_r = (l+1)Y, l = 4) |
+
+Any other value throws `Unknown boundary_conditions`.
+
+### Boundary integral (`potential` module)
+
+Approximates the surface integral at each grid vertex i (direct O(N²) quadrature, skipping the self term i = j):
+
+```
+Ψ(xᵢ) = 1/(4π) Σⱼ≠ᵢ  grad_r[j] · G(xⱼ, xᵢ) · areas[j]
+```
+
+The Green's function `G` in `potential_module.cpp` is the spherical kernel
+
+```
+G(x_s, x_t) = 2/r − [ log(1 + r − r_t cos γ) − log((1 − cos γ) r_s) ]
+```
+
+where r = |x_s − x_t|, r_s = |x_s|, r_t = |x_t|, and cos γ is the angle between
+the two position vectors.
+
+### Magnetogram (`magnetogram` module)
+
+Reads a gzipped FITS magnetogram (via `read_fits_gz`, `src/fits_utils.cpp`).
+The FITS data uses a Cylindrical Equal-Area (CEA) projection — uniform in
+sine-latitude — which maps 1:1 onto a `uniform_cos_theta` grid, so no
+interpolation is needed. This module builds the grid at the pixel centres
+(cell-centred in both directions: φ_j = (j+½)·Δφ, per CRPIX/CDELT in the
+FITS header) and copies each pixel directly into `grad_r` (reversing FITS
+south-to-north row order to the grid's north-to-south order). Grid dimensions
+come from the FITS header.
+
+Unless `remove_monopole false` is set, the area-weighted mean of B_r is
+subtracted after loading: real magnetograms carry a small net monopole flux,
+which violates the zero-net-flux assumption of the boundary-integral kernel.
+
+The FITS reader applies `BSCALE`/`BZERO` scaling, and replaces any non-finite
+pixels (NaN/Inf, common at the poles of synoptic maps) with 0, printing a
+warning with the count.
+
+### Magnetogram interpolation (`magnetogram_interp` module)
+
+Remaps a magnetogram onto a grid that has already been built by a prior grid
+module. Selected by `interp_method`:
+
+- `bilinear` (default): bilinear interpolation in (φ, cos θ) space; periodic in
+  φ, clamped in cos θ.
+- `conservative`: first-order area-weighted remap that preserves total signed
+  flux Σ(B_r·A); assigns each source pixel's flux to its nearest target vertex.
+
+Like the `magnetogram` module, it subtracts the area-weighted mean of B_r
+afterwards unless `remove_monopole false` is set.
+
+### Exact potential (`exact_potential` module)
+
+Evaluates a scalar potential directly from an analytic formula. Writes into
+`state.potential`. Used to generate ground-truth reference output.
+
+| `boundary_conditions` | Formula for `potential` |
+|---|---|
+| `dipole` | cos θ = z |
+| `tilted_dipole` | x sin α + z cos α, α = 45° |
+| `shifted_dipole` | z / D³, D = \|r − r₀\|, r₀ = (½, 0, 0) |
+
+Any other value throws (only the three above are supported).
+
+### Tangential field (`tangential_field` module)
+
+Computes the tangential components of the field from `state.potential` by
+finite differences on the lat-lon grid, filling `grad_phi` (longitude
+direction) and `grad_theta` (co-latitude direction). The φ derivative uses a
+centred difference with periodic wrap-around; the θ derivative uses a centred
+difference in the interior and one-sided differences at the poles.
+
+Lat-lon grids only: it throws if `icos_grid` is in the modules list, or if
+`grid_type` is anything other than `uniform` or `uniform_cos_theta`.
+
+### Exact tangential field (`exact_tangential_field` module)
+
+Evaluates the tangential derivatives of the scalar potential directly from
+their analytic formulas, filling `grad_theta` = ∂ψ/∂θ and `grad_phi` = ∂ψ/∂φ.
+This matches the (metric-free) convention of `tangential_field`, so the result
+is the ground-truth reference for comparing against the finite-difference
+tangential field. Being pointwise, it is grid-agnostic (lat-lon and icosahedral
+grids both work).
+
+| `boundary_conditions` | `grad_theta` = ∂ψ/∂θ | `grad_phi` = ∂ψ/∂φ |
+|---|---|---|
+| `dipole` | −sin θ | 0 |
+| `tilted_dipole` | sin α cos θ cos φ − cos α sin θ | −sin α sin θ sin φ |
+| `shifted_dipole` | D⁻³ zθ − 3z D⁻⁵ (Δ·rθ) | D⁻³ zφ − 3z D⁻⁵ (Δ·rφ) |
+
+(α = 45°; for `shifted_dipole`, Δ = r − r₀, and rθ, rφ are the θ/φ derivatives
+of the Cartesian position.) Any other value throws (only the three above are
+supported).
+
+### Example namelists
+
+```
+# Icosahedral sphere pipeline — boundary integral solver (namelists/solver/namelist_ico.txt)
+icos_levels 5
+grid_type icosahedral
+boundary_conditions shifted_dipole
+modules icos_grid boundary_conds potential output
+output_file outputs/solver/results.csv
+```
+
+```
+# Ground-truth exact dipole potential (namelists/exact/namelist_exact_ico.txt)
+icos_levels 5
+grid_type icosahedral
+boundary_conditions shifted_dipole
+modules icos_grid boundary_conds exact_potential output
+output_file outputs/exact/exact_5.csv
+```
+
+```
+# Magnetogram-driven solve (namelists/solver/namelist_magnetogram.txt)
+magnetogram_file initial_data/cr2077.gz
+modules magnetogram potential output
+output_file outputs/solver/results_magnetogram.csv
+```
+
+---
+
+## Output CSV
+
+The output CSV written by `OutputModule` has one row per grid point:
+
+```
+x, y, z, area, potential, grad_r, grad_phi, grad_theta
+```
+
+Values are written in scientific notation with 10 significant digits.
+
+---
+
+## Adding a new module
+
+### 1. Create the header and source
+
+```cpp
+// src/include/modules/my_module.hpp
+#pragma once
+#include "modules/base_module.hpp"
+
+class MyModule : public SimModule {
+public:
+    void execute(const RunConfig& cfg, SimState& state) override;
+};
+```
+
+```cpp
+// src/modules/my_module.cpp
+#include "modules/my_module.hpp"
+
+void MyModule::execute(const RunConfig& cfg, SimState& state) {
+    // read from state, write results back into state
+}
+```
+
+### 2. Add to `src/CMakeLists.txt`
+
+```cmake
+add_library(PotentialFieldSolver
+    ...
+    modules/my_module.cpp   # <-- add this line
+)
+```
+
+### 3. Register in the factory (`executables/potential_solver.cpp`)
+
+```cpp
+#include "modules/my_module.hpp"   // add include at the top
+
+// inside make_factory():
+{"my_module", [] { return std::make_unique<MyModule>(); }},
+```
+
+### 4. Use it in a namelist
+
+```
+modules icos_grid my_module output
+```
+
+### 5. Rebuild
+
+```bash
+cmake --build build
+```
+
+---
+
+## Adding a new namelist parameter
+
+1. Add a field with a default value to `RunConfig` in `src/include/structs.hpp`.
+2. Parse it in `src/io_utils.cpp` inside the `read_namelist` function.
+3. Read `cfg.my_param` inside any module that needs it.
+
+---
+
+## Project structure
+
+```
+.
+├── CMakeLists.txt
+├── config.h.in                      # version header template
+├── namelists/                       # run configs, grouped by purpose
+│   ├── solver/                      # namelist_ico / namelist_latlon / namelist_magnetogram
+│   ├── exact/                       # ground-truth exact potential configs
+│   └── tests/                       # dipole / analytical / error / tangential test configs
+├── outputs/                         # solver CSV output (gitignored), mirrors namelists/
+│   ├── solver/  exact/  tests/      # created automatically per run
+├── src/
+│   ├── include/                     # all headers
+│   │   ├── structs.hpp              # RunConfig, SimState
+│   │   ├── io_utils.hpp             # namelist parser interface
+│   │   ├── sphere_utils.hpp         # project_to_sphere, sphere_tri_area
+│   │   ├── fits_utils.hpp           # gzipped-FITS reader (FitsImage, read_fits_gz)
+│   │   └── modules/
+│   │       ├── base_module.hpp              # SimModule abstract base
+│   │       ├── latlon_grid_module.hpp       # lat-lon sphere grid
+│   │       ├── icos_grid_module.hpp         # icosahedral sphere grid
+│   │       ├── boundary_conds_module.hpp    # sets grad_r from analytic BC
+│   │       ├── magnetogram_module.hpp       # FITS magnetogram → grid + grad_r
+│   │       ├── magnetogram_interp_module.hpp# FITS magnetogram remap
+│   │       ├── potential_module.hpp         # boundary integral solver
+│   │       ├── exact_potential_module.hpp   # analytic potential (ground truth)
+│   │       ├── tangential_field_module.hpp  # tangential field by finite differences
+│   │       └── output_module.hpp            # CSV writer
+│   ├── io_utils.cpp
+│   ├── sphere_utils.cpp
+│   ├── fits_utils.cpp
+│   └── modules/                     # all implementation files
+│       ├── latlon_grid_module.cpp
+│       ├── icos_grid_module.cpp
+│       ├── boundary_conds_module.cpp
+│       ├── magnetogram_module.cpp
+│       ├── magnetogram_interp_module.cpp
+│       ├── potential_module.cpp
+│       ├── exact_potential_module.cpp
+│       ├── tangential_field_module.cpp
+│       └── output_module.cpp
+├── executables/
+│   ├── CMakeLists.txt
+│   └── potential_solver.cpp         # main: factory + pipeline loop
+└── plot/                            # Python visualisation (see plot/plot.md)
+```

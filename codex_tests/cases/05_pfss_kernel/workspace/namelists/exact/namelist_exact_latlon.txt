@@ -1,0 +1,19 @@
+# Ground-truth namelist: computes the exact analytic scalar potential for
+# the configured boundary_conditions (dipole / tilted_dipole / shifted_dipole)
+# directly from its closed-form formula on the unit sphere.
+# The output file is used as reference for Green's function reconstruction.
+
+# Grid
+point_count 64800
+grid_type uniform
+
+# Boundary condition (sets grad_r = B_r on the unit sphere)
+boundary_conditions dipole
+
+# Pipeline: build grid -> set grad_r -> compute exact psi
+#           -> compute exact B on every shell -> write
+modules latlon_grid boundary_conds exact_potential exact_tangential_field output
+
+# Output
+write_output true
+output_file outputs/exact/exact_unif_cos_shifted_dipole.csv

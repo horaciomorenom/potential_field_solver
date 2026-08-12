@@ -1,0 +1,51 @@
+diff --git a/src/modules/potential_module.cpp b/src/modules/potential_module.cpp
+index 0c56c90..6f2ee70 100644
+--- a/src/modules/potential_module.cpp
++++ b/src/modules/potential_module.cpp
+@@ -21,12 +21,33 @@ static double green_function(double xs, double ys, double zs, double xt,
+          (std::log(1 + r - rt * cos_gamma) - std::log((1 - cos_gamma) * rs));
+ }
+ 
++// ---------------------------------------------------------------------------
++// Self-interaction contribution for a source point coincident with the
++// target point, obtained by analytically integrating G over the point's
++// own control-area patch (approximated as a spherical cap of area
++// areas[i]). gamma_star is the cap's angular radius:
++//
++//   gamma_star = arccos(1 - areas[i] / (2*pi))
++//
++//   Psi_self = 1/2 * [ 4*sin(gamma_star/2)
++//              + (1 - cos(gamma_star)) * (ln(sin(gamma_star/2)) - 1/2) ]
++// ---------------------------------------------------------------------------
++static double self_potential(double area) {
++  const double gamma_star = std::acos(1.0 - area / (2.0 * M_PI));
++  const double half_gamma = 0.5 * gamma_star;
++
++  return 0.5 * (4.0 * std::sin(half_gamma) +
++                (1.0 - std::cos(gamma_star)) *
++                    (std::log(std::sin(half_gamma)) - 0.5));
++}
++
+ // ---------------------------------------------------------------------------
+ // Evaluate the boundary integral at every grid vertex:
+ //
+ //   Psi(x_i) = 1/(4*pi) * sum_j  grad_r[j] * G(x_j, x_i) * areas[j]
+ //
+-// This is a direct O(N^2) quadrature sum.
++// This is a direct O(N^2) quadrature sum. The j == i term, where G is
++// singular, is replaced by the analytic self-interaction contribution.
+ // ---------------------------------------------------------------------------
+ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
+   const int N = state.point_count;
+@@ -36,8 +57,10 @@ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
+   for (int i = 0; i < N; ++i) {
+     double sum = 0.0;
+     for (int j = 0; j < N; ++j) {
+-      if (i == j)
++      if (i == j) {
++        sum += state.grad_r[i] * self_potential(state.areas[i]);
+         continue;
++      }
+ 
+       sum += state.grad_r[j] *
+              green_function(state.x[j], state.y[j], state.z[j], state.x[i],

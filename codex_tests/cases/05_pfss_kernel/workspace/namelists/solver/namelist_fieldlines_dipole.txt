@@ -1,0 +1,19 @@
+# Field-line tracing validation case: axial dipole boundary data.
+#
+# Exact exterior dipole lines satisfy r = L sin^2(theta) with phi constant,
+# and every line closes (returns to the surface) if its apex L stays inside
+# fieldline_r_max. No potential solve is needed: the tracer evaluates
+# B = -grad(Psi) directly from the boundary integral's target gradient.
+point_count 3200
+grid_type uniform
+boundary_conditions dipole
+
+modules latlon_grid boundary_conds fieldline_trace
+
+# Seeds: uniform theta x phi grid just above the surface (radius/step/end
+# radius default to their auto values derived from h = sqrt(4*pi/N)).
+fieldline_seed_mode grid
+fieldline_n_theta 8
+fieldline_n_phi 8
+fieldline_r_max 2.5
+fieldline_output_file outputs/solver/fieldlines_dipole.csv

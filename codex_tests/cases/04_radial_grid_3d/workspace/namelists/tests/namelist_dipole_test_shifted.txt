@@ -1,0 +1,19 @@
+# Test configuration for tangential field computation - Shifted dipole
+# Uses lat-lon grid with shifted dipole boundary conditions
+
+point_count 162
+grid_type uniform   # uniform | uniform_cos_theta
+
+# Boundary conditions: dipole, tilted_dipole, shifted_dipole, y43
+boundary_conditions shifted_dipole
+
+# Solver parameters  
+tolerance 1e-6
+max_iterations 1000
+
+# Pipeline modules to run (in order)
+modules latlon_grid boundary_conds potential tangential_field output
+
+# Output
+write_output true
+output_file outputs/tests/tangential_shifted_dipole.csv

@@ -1,0 +1,27 @@
+# B without a potential solve.
+#
+# b_field evaluates B = -grad(Psi) straight from the boundary integral with the
+# kernel differentiated with respect to the target, so it needs only the surface
+# sources (x, y, z, areas, grad_r). The `potential` module is absent from the
+# pipeline below: the radial AND tangential field components are computed with
+# no scalar potential anywhere in the run.
+#
+# The potential column of the output CSV is written as zero as a result. Add
+# `potential` back before `b_field` if you want it filled -- b_field neither
+# reads nor needs it.
+
+point_count 10082
+grid_type uniform   # any grid works: b_field makes no assumption about layout
+
+# Shells above the source surface. b_field fills every one of them, unlike the
+# surface-only finite-difference module it replaced.
+n_radial 8
+r_max 2.5
+radial_grid_type uniform
+
+boundary_conditions y43
+
+modules latlon_grid radial_grid boundary_conds b_field output
+
+write_output true
+output_file outputs/solver/results_bfield_direct.csv

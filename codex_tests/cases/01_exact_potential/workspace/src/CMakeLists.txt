@@ -1,0 +1,16 @@
+add_library(PotentialFieldSolver
+    io_utils.cpp
+    sphere_utils.cpp
+    modules/grid_module.cpp
+    modules/icos_grid_module.cpp
+    modules/potential_module.cpp
+    modules/gradient_module.cpp
+    modules/output_module.cpp
+    modules/initial_conds_module.cpp
+    # Add new module .cpp files here
+)
+
+target_include_directories(PotentialFieldSolver PUBLIC
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_BINARY_DIR}   # for config.h
+)

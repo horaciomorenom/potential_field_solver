@@ -1,0 +1,10 @@
+{
+  "id": "04_radial_grid_3d",
+  "title": "Extend the solver to a three-dimensional radial target grid",
+  "difficulty": 4,
+  "baseline_commit": "ba634d3a5ad4081985788e11baa4df988b1141d1",
+  "historical_target_commit": "363029896492d72f2f06866cbc84859d860cada9",
+  "maximum_score": 100,
+  "expected_runtime_seconds": 35,
+  "external_data_required": false
+}

@@ -1,0 +1,13 @@
+{
+  "id": "03_icos_gradient",
+  "title": "Add icosahedral least-squares tangential reconstruction",
+  "difficulty": 3,
+  "baseline_commit": "4a12ea4a3fb2442cd09542575ed97d93ec1dcdbe",
+  "historical_target_commit": "8806c57a6f40efdf30c5fe5a4c2af62f88e68eef",
+  "maximum_score": 100,
+  "expected_runtime_seconds": 20,
+  "external_data_required": false,
+  "historical_sign_convention": "grad_theta and grad_phi store positive surface derivatives in this snapshot",
+  "build_dependencies": ["C++17", "CMake", "zlib", "OpenMP"],
+  "reference_patch_note": "The historical commit also contains a small pole-safety cleanup in exact_tangential_field_module.cpp; the benchmark does not require that ancillary hunk."
+}
