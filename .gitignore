@@ -8,15 +8,19 @@ __pycache__/
 *.csv
 data/
 .DS_Store
-/plots/exact
-/outputs/convergence_data/run_info.txt
-/outputs/convergence_data
-/outputs/convergence_data_skip
-/plots/errors
-/outputs/backup_pre_sign_fix
-/outputs/convergence_data_3d*/
-/outputs/solver/
-/outputs/exact/
-/outputs/conv3d_pfss_dipole_gl
-/outputs/conv3d_pfss_dipole_ucos
-/outputs/conv3d_pfss_dipole_uniform
+
+# Generated figures and solver output. Everything under these two directories is
+# reproducible from the namelists and the plotting scripts, so none of it is
+# tracked. These blanket rules replace the dozen per-run entries that used to be
+# listed here individually.
+#
+# Exception: the two figures below are pulled in by \includegraphics in
+# notes/surface_convergence.tex, so they stay tracked and the note keeps
+# compiling from a clean clone. Regenerate them with:
+#   python plot/plot_convergence_3d.py outputs/convergence_data_3d    --save plots/convergence_3d.png
+#   python plot/plot_convergence_3d.py outputs/convergence_data_3d_gl --save plots/convergence_3d_gl.png
+# (the trailing /* rather than / is what lets the negations below take effect)
+/plots/*
+!/plots/convergence_3d.png
+!/plots/convergence_3d_gl.png
+/outputs/

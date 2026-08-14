@@ -3,6 +3,11 @@
 Self-contained description of the trick, why it works, and where it stops
 working. Written to be pasted into a fresh conversation as context.
 
+It is applied to two different kernels here — the scalar one that gives `ψ`
+(§3–§5) and the differentiated one that gives `B` directly (§6) — and the rule
+for *where* to apply it is not the same for both. §6 exists because assuming it
+was cost a 700× error jump.
+
 ## 1. The setting
 
 Solve the exterior Neumann problem for Laplace's equation outside the unit
@@ -108,6 +113,10 @@ grids.
 
 ## 5. Where it stops working — and this is the subtle part
 
+Everything in this section is about the **scalar** kernel, the one that maps
+`B_r → ψ`. The vector kernel behaves differently and gets its own section
+below; the distinction is easy to miss and expensive to get wrong.
+
 Subtraction **hurts** away from the surface. At `r = 1.2` the plain sum gives
 2.8e-7 and the subtracted form 2.2e-4.
 
@@ -125,11 +134,64 @@ resolution-independent at N = 512, 1152, 2048):
 | plain | 4.4e-3 | 3.1e-4 | 2.9e-5 | 3.0e-6 |
 | subtracted | 2.0e-4 | 2.2e-4 | 2.2e-4 | 2.2e-4 |
 
-So: **apply for `r_t − 1 < h`, use the plain sum beyond.** As a bonus this
-repairs the near-field band, where the plain sum's error grows like `h²/(r−1)`
-and reached O(10) at `(r−1)/h ≈ 10⁻³`.
+So, **for the scalar kernel: apply for `r_t − 1 < h`, use the plain sum
+beyond.** As a bonus this repairs the near-field band, where the plain sum's
+error grows like `h²/(r−1)` and reached O(10) at `(r−1)/h ≈ 10⁻³`.
 
-## 6. Natural next steps
+## 6. The vector kernel: no crossover at all
+
+The field `B = −∇ψ` can be had by differentiating the kernel with respect to
+the *target* and summing that directly, instead of solving for `ψ` and
+finite-differencing it. The same subtraction applies, anchored at the nearest
+source `i*`, and (★) at `l = 0` differentiates to an exact **vector** moment:
+
+```
+∫_{S²} ∇_t G(x_t, y) dS(y) = −(4π / r_t³) · x_t          — exactly, for any r_t ≥ 1
+```
+
+The natural assumption is that §5 carries over and the same `r_t − 1 < h` band
+applies. **It does not, and reusing the scalar predicate here is a bug.**
+
+**Why the mechanism has no analogue.** §5's crossover exists because the
+correction is only as good as the quadrature of `Σ_j G_ij A_j` — a peaked
+function of height `2/(r−1)` and width `~(r−1)`, badly resolved at moderate
+radius. That sum is a *quadrature*, and it degrades. The vector moment above is
+a closed form: exact, smooth, and equally exact at every radius. There is
+nothing to degrade, so the subtracted form never loses.
+
+Measured (uniform, N = 12800, PFSS `R_ss = 2.5`, dipole boundary data; L2 of
+`B_r` against the analytic field), subtracted against plain:
+
+| (r−1)/h | 1.2 | 1.6 | 6.0 | 16.0 | 32.0 | 47.9 (= R_ss) |
+|---|---|---|---|---|---|---|
+| gain | 700× | 303× | 37× | 12× | 7.8× | 7.2× |
+
+Never worse anywhere, and O(h²) at every radius. The gain decays outward, as
+you would expect once the kernel is smooth on the grid scale, but it decays to
+a factor of ~7, not to 1 and not below.
+
+**What restricting it to the band actually cost.** `B` came out
+**discontinuous across `r = 1 + h`** — a 700× jump in `B_r` at the band edge,
+growing like `1/h` as the grid refines, i.e. *worse* at higher resolution. That
+radius is not a harmless place for an artefact: it is where a radial grid
+matched to a finite-difference PFSS code puts its first shell above the
+surface, and it is where the field-line tracer seeds by default (`r_seed = 1 +
+h`).
+
+**One more asymmetry, at `r = 1` itself.** For the scalar kernel subtraction is
+an accuracy improvement; for the vector kernel on the surface it is
+**mandatory**. The leading singularity `−2d/R³` splits into a radial part
+(`d · r̂ = R²/2`, a benign `1/R`) and a tangential part of size `2/R²` — a
+Cauchy kernel, divergent under plain quadrature. Only the `O(R)` factor
+`(g_j − g_i)` tames it to an integrable `~1/R`. The surface moment is the
+exterior limit `−4π x`, whose missing `−2π` against the principal value is
+exactly the jump in `∂ψ/∂r` across the surface.
+
+So the rule is: **scalar, banded; vector, always.** They are the same algebraic
+manoeuvre resting on two different moment identities, and only one of the two
+identities is a quadrature.
+
+## 7. Natural next steps
 
 - **Higher moments.** (★) gives the exact integral against *every* spherical
   harmonic, not just the constant. Subtracting a local *linear* (or quadratic)
@@ -143,13 +205,22 @@ and reached O(10) at `(r−1)/h ≈ 10⁻³`.
   `2N_θ−1`) lifts the rate to O(h³). Crucially it achieves **nothing** on its
   own — the singular error dominates — so the ordering matters.
 - **Near-singular quadrature** for the band where subtraction is switched off:
-  QBX or Beale-style corrections (see reading list).
+  QBX or Beale-style corrections (see reading list). Scalar kernel only — §6
+  switched nothing off.
 
-## 7. Questions worth asking a fresh reader
+## 8. Questions worth asking a fresh reader
 
 - Is the leftover O(h²) from the local-constant assumption, or from the surface
   rule? (Here: the rule, since Gauss-Legendre lifted it to O(h³).)
 - Does the same trick apply to the double-layer / to `∂ψ/∂r` kernels? (The
   double layer has its own classical identity from Gauss's theorem.)
 - Can the crossover `r−1 ≈ h` be replaced by a smooth blend, or by a
-  near-singular rule that works everywhere?
+  near-singular rule that works everywhere? (Half-answered by §6: for the
+  vector kernel there was never a crossover to blend, because its moment is a
+  closed form rather than a quadrature. The open question is whether the same
+  can be arranged for the scalar kernel — i.e. whether the constant-density
+  contribution can be evaluated in closed form at moderate radius too, which is
+  really a question about summing (★) rather than quadraturing it.)
+- Which of the two rules does a given moment identity earn? The test in §6 is
+  whether the subtracted-off contribution is computed exactly or approximately.
+  Any *new* moment (§7's higher-order models) has to be asked this separately.
