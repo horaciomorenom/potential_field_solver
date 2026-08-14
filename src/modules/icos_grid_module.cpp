@@ -4,7 +4,9 @@
 #include <cmath>
 #include <fstream>
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -88,9 +90,17 @@ static void save_computed_grid(int levels, const SimState &state) {
     throw std::runtime_error("Cannot open file for saving grid: " + filename);
   }
 
+  // The cache is reloaded in place of rebuilding the grid, so its precision is
+  // the precision of every icosahedral run. The default ostream format prints
+  // 6 significant digits, which capped coordinates and areas at ~1e-6 and put
+  // a floor under every convergence study that touched a cached level.
+  // max_digits10 (17) round-trips each double exactly.
+  file << std::scientific
+       << std::setprecision(std::numeric_limits<double>::max_digits10);
+
   // Write header
   file << "x,y,z,area\n";
-  
+
   // Write data
   for (int i = 0; i < state.point_count; ++i) {
     file << state.x[i] << "," << state.y[i] << "," << state.z[i] << "," << state.areas[i] << "\n";
