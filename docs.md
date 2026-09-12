@@ -14,6 +14,28 @@ read gzipped FITS magnetograms).
 
 The executable is placed at `build/executables/potential_solver`.
 
+### Tests
+
+A dependency-free C++ suite lives in `tests/` and is wired into CTest
+(`BUILD_TESTING`, ON by default):
+
+```bash
+ctest --test-dir build --output-on-failure        # all suites
+ctest --test-dir build -R fields -V               # one suite
+./build/tests/pfs_tests --suite greens            # run a suite directly
+./build/tests/pfs_tests --list                    # list registered tests
+```
+
+Suites cover the Green's function and PFSS kernel identities, grids and
+quadrature weights, namelist parsing, boundary conditions and analytic
+potentials, the `potential`/`b_field` solvers against their exact references,
+the PFSS outer boundary, CSV output, field-line tracing, FITS decoding,
+magnetogram remapping, and end-to-end pipelines. Two extra CTest entries
+(`cli_smoke`, `cli_smoke_csv`) run the real executable on a generated namelist
+and validate its CSV. Tests use the repo root as their working directory (for
+`grids/ico/` and `initial_data/`) and write only to temp directories and
+`build/`.
+
 ---
 
 ## Running
@@ -987,5 +1009,10 @@ cmake --build build
 ├── executables/
 │   ├── CMakeLists.txt
 │   └── potential_solver.cpp         # main: factory + pipeline loop
+├── tests/                           # CTest suite (see Building → Tests)
+│   ├── test_framework.hpp           # dependency-free check/registry macros
+│   ├── test_main.cpp                # runner: --suite / --list
+│   ├── test_helpers.hpp             # metrics, CSV reader, synthetic FITS
+│   └── test_*.cpp                   # one file per suite
 └── plot/                            # Python visualisation (see plot/plot.md)
 ```
