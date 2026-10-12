@@ -36,7 +36,7 @@ RunConfig read_namelist(const std::string &filename) {
     } else if (key == "output_file") {
       ss >> cfg.output_file;
     } else if (key == "magnetogram_file") {
-      ss >> cfg.magnetogram_file;
+      std::getline(ss >> std::ws, cfg.magnetogram_file);
     } else if (key == "interp_method") {
       ss >> cfg.interp_method;
     } else if (key == "remove_monopole") {
@@ -53,6 +53,18 @@ RunConfig read_namelist(const std::string &filename) {
       ss >> cfg.source_surface_radius;
     } else if (key == "fieldline_seed_mode") {
       ss >> cfg.fieldline_seed_mode;
+    } else if (key == "fieldline_seed_file") {
+      std::getline(ss >> std::ws, cfg.fieldline_seed_file);
+    } else if (key == "fieldline_batch_size") {
+      ss >> cfg.fieldline_batch_size;
+    } else if (key == "fieldline_write_output") {
+      std::string v; ss >> v; cfg.fieldline_write_output = parse_bool(v);
+    } else if (key == "fieldline_metrics_file") {
+      std::getline(ss >> std::ws, cfg.fieldline_metrics_file);
+    } else if (key == "fieldline_diagnostics_file") {
+      std::getline(ss >> std::ws, cfg.fieldline_diagnostics_file);
+    } else if (key == "fieldline_representative_file") {
+      std::getline(ss >> std::ws, cfg.fieldline_representative_file);
     } else if (key == "fieldline_n_theta") {
       ss >> cfg.fieldline_n_theta;
     } else if (key == "fieldline_n_phi") {
