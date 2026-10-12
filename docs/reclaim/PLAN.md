@@ -9,10 +9,15 @@
     Then commit the moved submodule pointer in this repo (`git add docs/reclaim/notes`).
 - The rest of the repo (`notes/*.md`, `notes/surface_convergence.tex`, the derivations in
   code comments, `docs.md`) is model-written. Treat it as transcription-grade, not as your derivations.
-- `docs/reclaim/codemap.md` is the survey: kernels K1–K13, hidden decisions H1–H21,
-  and the test audit, all with file:line. It is the appendix-to-be.
+- **The document has two parts** (decision D2):
+  - `notes/main.tex`: your derivations, read by your advisor.
+  - `notes/reclaim.tex`: the code-facing companion. It has one file per node in `notes/reclaim/`, with Prediction, Derivation pointer, Code says, Reconciliation and Evidence. It also holds `verification.tex` (test matrix and audit of existing tests), `decisions.tex`, `issues.tex`, and `codemap.tex` (appendix: kernels K1–K13, hidden decisions H1–H21).
+  - It cites `main.tex` labels through `xr`.
+  - Both documents share `notes/preamble.tex`.
+  - Compile `main.tex` before `reclaim.tex`, so that `build/main.aux` is current.
+- **This file is the tracker only.** It holds status, checklists, queued checks and the session log. Mismatches, decisions and issues live in `reclaim.tex`.
 - The code is pinned at 8906608, the base of branch `reclaim`. Numerical code is not edited
-  while reclaiming. Suspected bugs go to *Open issues* below and get fixed later, under the centaur gate.
+  while reclaiming. Suspected bugs go to `notes/reclaim/issues.tex` and get fixed later, under the centaur gate.
 - The vibe-coded benchmark (`benchmark_pfss.py`, `benchmarks/`, `tests/`) is kept for
   reference only. Your own benchmark is N12.
 
@@ -143,26 +148,12 @@ Size is in sittings. "Notes" means what `docs/reclaim/notes/main.tex` (at 156745
 - **N10 — Field-line tracer** (`fieldline_module.cpp`). Your lowest priority; do it after N11. Prereqs: N7, N8.
 - **N12 — Your own benchmark.** Designed by you. The vibe-coded harness and `validate_pfss.py` are reference only.
 
-## Open mismatches
+## Mismatches, decisions, issues
 
-Format: node · type (code bug / derivation error / convention / undecided) · description · status.
-
-*(none yet)*
-
-## Decisions log
-
-- **D1 (open).** Should the superseded sections of `notes/main.tex` (self-term, FD/LSQ tangential field, old convergence figures) stay as history or be replaced?
-- **D2 (open).** Where should reclaim content go inside the notes repo: new sections in `main.tex`, or a separate `reclaim.tex` with `\input` files that shares the preamble? Either way it reaches Overleaf, because the whole repo syncs.
-- **D3 (decided 2026-10-12).** The submodule is the canonical copy of the notes, pushed to Overleaf. The Dropbox clone is retired.
-
-## Open issues (suspected bugs, unverified pieces)
-
-- **I1.** The comments claim a Legendre-sum check of G, `ss_init` accuracy to 4e-15, and moment checks (H20). No script for any of these exists.
-- **I2.** The rationale for `surface_tol = 1e-6` cites the old 6-digit ico cache. It is probably stale (H5).
-- **I3.** `namelist_comprehensive_tests.txt` runs its last block 6×. `tolerance`/`max_iterations` are ignored and documented in AGENTS.md (H17).
-- **I4.** `validate_pfss.py` analytic tolerances (3%, 8%) are too loose to discriminate convergence orders.
-- **I5.** Dead state: `neighbors`, `grad_phi`/`grad_theta`, `solve_residual`.
-- **I6.** The justification "the Green's function assumes zero net flux" (H13) is unverified. It belongs to N0.
+These live in the document, not here:
+- **Mismatches:** the Reconciliation subsection of each `notes/reclaim/nXX_*.tex`.
+- **Decisions:** `notes/reclaim/decisions.tex`. D1 is open (what to do with the superseded sections of `main.tex`). D2 (separate `reclaim.tex`) and D3 (canonical submodule) are decided.
+- **Open issues:** `notes/reclaim/issues.tex`, items I1–I6.
 
 ## Queued checks on your notes
 
@@ -189,4 +180,5 @@ Line numbers refer to `docs/reclaim/notes/main.tex` at 1567452.
 - **2026-10-11/12 — Session 1 (survey).** Code map written. Tracer and benchmark committed on `benchmark`. Branch `reclaim` created and notes submodule added. Path approved, with N3 early and the tracer deferred.
   - The submodule was made canonical, with origin = Overleaf, and fast-forwarded 66 commits to Overleaf HEAD 1567452. It compiles cleanly.
   - The 3 untracked images in the Dropbox clone were not carried over: `pfss_domain.png`, `fieldlines_cr2077_pair_captioned.png`, `convergence_3d_pfss_dipole_gl_btan.png`. None are referenced by `main.tex`.
+  - Decision D2: separate `reclaim.tex`. Added `preamble.tex` (shared, and `main.pdf` is unchanged), `reclaim.tex` and `reclaim/` skeletons. Commit d2494c4 in the notes repo, **not pushed to Overleaf**. The code map moved into its appendix, and `docs/reclaim/codemap.md` was removed.
   - Next: N0. Before next session, derive N0 on paper: both BVPs, the sign chain ∂ψ/∂n ↔ ∂ψ/∂r ↔ B_r, and whether the net flux must vanish.
