@@ -180,8 +180,8 @@ def main():
                         linewidth=1.1, zorder=5,
                         label=rf"$r=1$ (surface)")
 
-    # Second-order guide. h ~ N^(-1/2) on a quasi-uniform surface grid, so
-    # O(h^2) is a slope of -1 in N. It is anchored on the outermost shell that
+    # First-order guide. h ~ N^(-1/2) on a quasi-uniform surface grid, so
+    # O(h) is a slope of -1/2 in N. It is anchored on the outermost shell that
     # actually converges: the shells that are structurally exact (B_r at r = 1,
     # and psi/B_tan at r = R_ss) sit flat on the roundoff floor, and anchoring a
     # rate guide to one of those would imply a rate that does not exist.
@@ -192,7 +192,7 @@ def main():
         ns0 = np.array([r["n"] for r in ref["results"]], dtype=float)
         err0 = np.array([r[metric] for r in ref["results"]], dtype=float)
         if ns0.size:
-            add_reference_slope(ax_n, ns0, err0[0], -1.0, label=r"$O(h^2)$")
+            add_reference_slope(ax_n, ns0, err0[0], -0.5, label=r"$O(h)$")
 
     _roundoff_guide(ax_n, shells, metric)
 
@@ -200,7 +200,7 @@ def main():
     ax_n.set_ylabel(f"{METRIC_LABEL[metric]} error in {sym}")
     ax_n.set_title("Convergence per shell")
     ax_n.grid(True, which="both", linewidth=0.4, alpha=0.5)
-    # The legend goes below the figure rather than inside the axes. An O(h^2)
+    # The legend goes below the figure rather than inside the axes. An O(h)
     # family only spans a couple of decades over the resolution ladder, so the
     # curves occupy a wide diagonal band and every in-axes corner ends up
     # overlapping something -- "upper right" was clear only for the steeper
