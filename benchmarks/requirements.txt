@@ -1,0 +1,16 @@
+# Tested with CPython 3.11 on macOS arm64. Transitive versions are also frozen
+# into each prepared experiment's requirements-freeze.txt.
+# Keep streamtracer 1.2.0: this benchmark specifically measures its Fortran
+# implementation. A different implementation is a different experiment.
+numpy==1.26.4
+scipy==1.15.3
+numba==0.61.2
+pfsspy==1.2.0
+streamtracer==1.2.0
+sunpy[map,net]==6.1.2
+astropy==6.1.7
+psutil==7.2.2
+matplotlib==3.11.2
+threadpoolctl==3.7.0
+drms==0.9.0
+zeep==4.3.3

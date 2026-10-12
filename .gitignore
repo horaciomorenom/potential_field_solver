@@ -24,3 +24,7 @@ data/
 !/plots/convergence_3d.png
 !/plots/convergence_3d_gl.png
 /outputs/
+
+# Isolated PFSS benchmark environment and generated measurements.
+/.venv-benchmark*/
+/benchmarks/results*/
