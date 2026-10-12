@@ -1,9 +1,13 @@
 # Reclaim plan — potential_field_solver
 
 **Where things live**
-- The reclaim document is your own notes, mounted as a submodule at `docs/reclaim/notes`
-  (origin: the Dropbox repo `#magnetogram/#notes`, which also has an `overleaf` remote).
-  The rest of the repo (`notes/*.md`, `notes/surface_convergence.tex`, the derivations in
+- The reclaim document is your own notes, in the submodule `docs/reclaim/notes`.
+  **That submodule is the canonical copy.** You work there, and its `origin` is the Overleaf
+  project, which is where your advisor reads it. The old Dropbox clone (`#magnetogram/#notes`)
+  is stale: it was 66 commits behind Overleaf. Don't edit it.
+  - **Sync loop:** `git -C docs/reclaim/notes pull` before working, and `git push` after.
+    Then commit the moved submodule pointer in this repo (`git add docs/reclaim/notes`).
+- The rest of the repo (`notes/*.md`, `notes/surface_convergence.tex`, the derivations in
   code comments, `docs.md`) is model-written. Treat it as transcription-grade, not as your derivations.
 - `docs/reclaim/codemap.md` is the survey: kernels K1–K13, hidden decisions H1–H21,
   and the test audit, all with file:line. It is the appendix-to-be.
@@ -22,7 +26,7 @@ Evidence → Explain back → Close (`EQ:` tags in code, tick here).
 
 ## Nodes
 
-Size is in sittings. "Notes" means what `notes/main.tex` (at b0202a1) already has for that node.
+Size is in sittings. "Notes" means what `docs/reclaim/notes/main.tex` (at 1567452, Overleaf HEAD on 2026-10-12) already has for that node.
 
 ### N0 — Problem, assumptions, units  *(1)*
 - **Code:** `structs.hpp:17-31` (monopole, R_ss), `boundary_conds_module.cpp` header comments, `greens.hpp:119-131`
@@ -31,7 +35,7 @@ Size is in sittings. "Notes" means what `notes/main.tex` (at b0202a1) already ha
   - the sign convention linking ∂ψ/∂n, ∂ψ/∂r and B_r;
   - whether either problem needs a condition on the net flux ∮B_r dS, and so whether monopole removal is a mathematical requirement or a physical choice;
   - units and scalings (r in R_sun; B in map units; ψ in?).
-- **Notes:** §Solar Magnetic Fields (eq:force-free → eq:bc_outer) and §Integral Equation Formulation state the PFSS BVP. The open problem is not stated, and neither are flux or units.
+- **Notes:** §Solar Magnetic Fields (eq:laplacian → eq:bc_outer) and §Integral Equation Formulation (eq:bvp_laplace → eq:bvp_outer, the mixed problem on 1 < |x| < R_SS) state the PFSS problem. G = G_N + G_SS is introduced there. The open problem appears only implicitly, as the one G_N solves. Net flux is not discussed.
 - **Prereqs:** none
 - [ ] Predict [ ] Transcribe [ ] Derive [ ] Check [ ] Reconcile [ ] Hand check [ ] Evidence [ ] Explain back [ ] Close
 
@@ -41,7 +45,7 @@ Size is in sittings. "Notes" means what `notes/main.tex` (at b0202a1) already ha
   - the series G = Σ(2l+1)/(l+1) P_l(u) r^{-(l+1)} from the BVP;
   - the closed form 2/R + ln((R+r−1)/(R+r+1)) and its equivalence to Bjerknes;
   - the singular behaviour as R → 0.
-- **Notes:** eq:bjerknes is cited (Koshlyakov–Smirnov–Gliner p. 351), not derived. eq:greens_stable and eq:bjerknes_simple are stated.
+- **Notes:** eq:bjerknes is cited (Koshlyakov–Smirnov–Gliner p. 351), not derived. **Appendix A (appendix:greens_stable) derives eq:greens_stable from Bjerknes.** Still missing: the series form from the BVP, and the singular behaviour.
 - **Prereqs:** N0
 - [ ] Predict [ ] Transcribe [ ] Derive [ ] Check [ ] Reconcile [ ] Hand check [ ] Evidence [ ] Explain back [ ] Close
 
@@ -52,7 +56,7 @@ Size is in sittings. "Notes" means what `notes/main.tex` (at b0202a1) already ha
   - ∮G dS = 4π/r;
   - ∮∇ₓG dS = −4πx/r³;
   - the exterior limit vs the principal value at r = 1.
-- **Notes:** none.
+- **Notes:** §Summary of Changes states ∇_t G and ∮G dS′ = 4π/|x|, without derivation.
 - **Prereqs:** N1
 - [ ] Predict [ ] Transcribe [ ] Derive [ ] Check [ ] Reconcile [ ] Hand check [ ] Evidence [ ] Explain back [ ] Close
 
@@ -87,7 +91,7 @@ Size is in sittings. "Notes" means what `notes/main.tex` (at b0202a1) already ha
   - the subtracted form;
   - why it gives O(h²);
   - why the j=i term vanishes.
-- **Notes:** §Self-term derives the **superseded** spherical-cap self-term. The code replaced it with subtraction in 09b0905.
+- **Notes:** §Summary of Changes sketches the subtraction. Its final formula has the code's structure, and it gives an O(h²) argument. §Self-term derives the **superseded** spherical-cap self-term, which the code replaced in 09b0905.
 - **Prereqs:** N1, N2, N4a
 - [ ] Predict [ ] Transcribe [ ] Derive [ ] Check [ ] Reconcile [ ] Hand check [ ] Evidence [ ] Explain back [ ] Close
 
@@ -118,7 +122,7 @@ Size is in sittings. "Notes" means what `notes/main.tex` (at b0202a1) already ha
   - the truncation constant 39 (H4);
   - the moments under PFSS;
   - the PFSS dipole and Y₄³ references.
-- **Notes:** none, apart from the PFSS BVP in N0.
+- **Notes:** §Summary of Changes states G_ss as G minus a truncated series. It is not derived, and the choice of L is described only qualitatively.
 - **Prereqs:** N1, N2, N3
 - [ ] Predict [ ] Transcribe [ ] Derive [ ] Check [ ] Reconcile [ ] Hand check [ ] Evidence [ ] Explain back [ ] Close
 
@@ -148,7 +152,8 @@ Format: node · type (code bug / derivation error / convention / undecided) · d
 ## Decisions log
 
 - **D1 (open).** Should the superseded sections of `notes/main.tex` (self-term, FD/LSQ tangential field, old convergence figures) stay as history or be replaced?
-- **D2 (open).** Where should reclaim content go inside the notes repo: new sections in `main.tex`, or a separate `reclaim.tex` with `\input` files that shares the preamble?
+- **D2 (open).** Where should reclaim content go inside the notes repo: new sections in `main.tex`, or a separate `reclaim.tex` with `\input` files that shares the preamble? Either way it reaches Overleaf, because the whole repo syncs.
+- **D3 (decided 2026-10-12).** The submodule is the canonical copy of the notes, pushed to Overleaf. The Dropbox clone is retired.
 
 ## Open issues (suspected bugs, unverified pieces)
 
@@ -164,20 +169,24 @@ Format: node · type (code bug / derivation error / convention / undecided) · d
 <details>
 <summary>Spoilers: read only after you've done Predict and Derive for the node.</summary>
 
-Line numbers refer to `docs/reclaim/notes/main.tex` at b0202a1.
+Line numbers refer to `docs/reclaim/notes/main.tex` at 1567452.
 
-- **N0:** L137 (eq:bc_inner) and L323 use different sign conventions for ∂ψ/∂r vs B_r. The code uses B_r = −∂ψ/∂r = `grad_r`.
-- **N0:** L135-139 state the PFSS problem, but the code's default kernel is the open one. The notes never state the open problem.
-- **N1:** The two Bjerknes forms disagree. L288 has |x| in the log's denominator, while L633-634 has |x′|. L632 puts 1/(4π) inside G, and L286/L298 put it outside as well. The code comment `greens.hpp:20-23` says a form with the wrong radius was "short by ln(r_t)" off the surface.
-- **N1:** L294-304 call eq:greens_stable "equivalent" without showing it.
-- **N3:** L487 labels the shifted-dipole B_r as `eq:tilted_dipole_Br`.
-- **N4b:** L350 says "Voronoi cell mesh", but the code's weights are ⅓ of each incident spherical triangle (barycentric), not Voronoi areas. The N(n) convention (n=0 → 12) is offset by one from the code's `icos_levels` (1 → 12).
-- **N5:** L707-711: the neglected-term estimate omits the sin γ Jacobian. L719-722: eq:psi_self_term drops the ∂ψ/∂n factor. (Historical: superseded method.)
-- **N7:** L781-782: ê_θ has four components, and the sign of ê_φ is off. (Historical: superseded method.)
+- **N0:** The inner boundary condition is stated three times: L139 (eq:bc_inner), L251 (eq:bvp_inner, with n̂ = −r̂ from L249), and L299. Are all three consistent with each other, and with the code's ψ = +(1/4π)∮ B_r G dS (`grad_r` = B_r)?
+- **N0:** The code's default kernel is the open one. The notes state only the PFSS problem (L246-253).
+- **N1:** eq:bjerknes_form (L608-610, in the superseded self-term section) has |x′| in the log's denominator and 1/(4π) inside G. eq:bjerknes (L271) has |x| and no 1/(4π). The code comment `greens.hpp:20-23` says a form with the wrong radius was "short by ln(r_t)" off the surface.
+- **N3:** L463 labels the shifted-dipole B_r as `eq:tilted_dipole_Br`.
+- **N4b:** L326 says "Voronoi cell mesh", but the code's weights are ⅓ of each incident spherical triangle (barycentric), not Voronoi areas. The convention at L323 (n=0 → 12) is offset by one from the code's `icos_levels` (1 → 12).
+- **N5:** L824: the first line equates a B_r-weighted integral over ΔS_i to the *unweighted* moment 4π/|x| minus a B_r-weighted remainder. Check what is weighted by what.
+- **N5:** L837-839: "[(B_r)_j − (B_r)_i] G_ij ~ O(1)" is offered as proof that the integrand is continuous, which then gives O(h²) from the midpoint rule. Is bounded the same as continuous here? If it isn't, where does O(h²) come from?
+- **N5 (historical):** L682-686: the neglected-term estimate omits the sin γ Jacobian. L695-698: eq:psi_self_term drops the ∂ψ/∂n factor.
+- **N7 (historical):** L757-758: ê_θ has four components, and the sign of ê_φ is off.
+- **N8:** L814: compare the denominator of the correction with `greens.hpp:146`, term by term.
 
 </details>
 
 ## Session log
 
 - **2026-10-11/12 — Session 1 (survey).** Code map written. Tracer and benchmark committed on `benchmark`. Branch `reclaim` created and notes submodule added. Path approved, with N3 early and the tracer deferred.
+  - The submodule was made canonical, with origin = Overleaf, and fast-forwarded 66 commits to Overleaf HEAD 1567452. It compiles cleanly.
+  - The 3 untracked images in the Dropbox clone were not carried over: `pfss_domain.png`, `fieldlines_cr2077_pair_captioned.png`, `convergence_3d_pfss_dipole_gl_btan.png`. None are referenced by `main.tex`.
   - Next: N0. Before next session, derive N0 on paper: both BVPs, the sign chain ∂ψ/∂n ↔ ∂ψ/∂r ↔ B_r, and whether the net flux must vanish.
