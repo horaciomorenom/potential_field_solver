@@ -34,7 +34,8 @@ struct RunConfig {
   // are derived at run time from the mean surface spacing h = sqrt(4*pi/N):
   // r_seed -> 1 + h, step -> 0.25*h, r_end -> 1 + 0.5*h; r_max -> R_ss when
   // source_surface_radius > 0, else 2.5.
-  std::string fieldline_seed_mode = "grid"; // grid | flux | file
+  std::string fieldline_eval_mode = "direct"; // direct | interp (3-D b_field mesh)
+  std::string fieldline_seed_mode = "grid";   // grid | flux | file
   std::string fieldline_seed_file; // ordered CSV x,y,z in solar radii
   int fieldline_batch_size = 0; // 0 = all seeds in one OpenMP loop
   bool fieldline_write_output = true;

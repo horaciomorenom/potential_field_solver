@@ -389,3 +389,53 @@ PFS_TEST(fieldline, rk4_inner_overshoot_classifies_as_footpoint_not_null) {
     PFS_CHECK_MSG(r >= 1.0 - 1e-12, "vertex stepped inside unit sphere: r=" << r);
   }
 }
+
+PFS_TEST(fieldline, interp_mode_matches_direct_pfss_dipole) {
+  pfstest::TempDir tmp;
+  RunConfig cfg = fieldline_cfg(tmp);
+  cfg.point_count = 162;
+  cfg.grid_type = "uniform_cos_theta";
+  cfg.n_radial = 21;
+  cfg.r_max = 2.5;
+  cfg.radial_grid_type = "log";
+  cfg.source_surface_radius = 2.5;
+  cfg.fieldline_output_file = tmp.path("direct.csv");
+
+  SimState st;
+  run_latlon(cfg, st);
+  run_radial(cfg, st);
+  run_bcs(cfg, st);
+  run_bfield(cfg, st);
+  PFS_CHECK_NOTHROW(FieldlineModule().execute(cfg, st));
+
+  RunConfig icfg = cfg;
+  icfg.fieldline_eval_mode = "interp";
+  icfg.fieldline_output_file = tmp.path("interp.csv");
+  PFS_CHECK_NOTHROW(FieldlineModule().execute(icfg, st));
+
+  const auto direct_lines = read_manifest(tmp.path("direct_lines.txt"));
+  const auto interp_lines = read_manifest(tmp.path("interp_lines.txt"));
+  PFS_REQUIRE(direct_lines.size() == interp_lines.size());
+  for (std::size_t i = 0; i < direct_lines.size(); ++i) {
+    PFS_CHECK(valid_status(interp_lines[i].status));
+    PFS_CHECK_MSG(interp_lines[i].status == direct_lines[i].status,
+                  "seed " << i << ": interp=" << interp_lines[i].status
+                          << " direct=" << direct_lines[i].status);
+  }
+
+  // Error paths: interp without b_field, or unknown eval_mode.
+  {
+    SimState no_b;
+    run_latlon(icfg, no_b);
+    run_radial(icfg, no_b);
+    run_bcs(icfg, no_b);
+    PFS_CHECK_THROWS_MSG(FieldlineModule().execute(icfg, no_b),
+                         "not populated");
+  }
+  {
+    RunConfig bad = cfg;
+    bad.fieldline_eval_mode = "magic";
+    PFS_CHECK_THROWS_MSG(FieldlineModule().execute(bad, st),
+                         "fieldline_eval_mode must be");
+  }
+}

@@ -1,5 +1,6 @@
 #include "modules/fieldline_module.hpp"
 #include "field_eval.hpp"
+#include "grid3d.hpp"
 #include "pfss_validation.hpp"
 #include <algorithm>
 #include <array>
@@ -56,13 +57,171 @@ void eval_B_clamped_outer(const SimState &state, double rss, double x, double y,
   eval_B(state, rss, x, y, z, bx, by, bz);
 }
 
+// 3-D trilinear interpolator over a precomputed (radial x lat-lon) b_field
+// mesh: O(log n_radial + log n_theta) per evaluation instead of O(N_surface).
+struct VolumeFieldInterpolator {
+  const SimState *state = nullptr;
+  double rss = 0.0;
+  int ntheta = 0;
+  int nphi = 0;
+  double phi0 = 0.0;
+  double dphi = 0.0;
+  std::vector<double> z_rows; // descending north-to-south
+
+  void init(const SimState &st, double source_surface_radius) {
+    state = &st;
+    rss = source_surface_radius;
+    const int N = st.n_surface;
+    const std::size_t n_tot =
+        static_cast<std::size_t>(st.n_radial) * static_cast<std::size_t>(N);
+    if (st.n_radial < 2 || st.radii.size() < static_cast<std::size_t>(st.n_radial))
+      throw std::runtime_error(
+          "fieldline_trace (interp): requires n_radial >= 2; run radial_grid "
+          "and b_field first");
+    if (st.b_r.size() < n_tot || st.b_theta.size() < n_tot ||
+        st.b_phi.size() < n_tot)
+      throw std::runtime_error(
+          "fieldline_trace (interp): 3-D b_r/b_theta/b_phi not populated; run "
+          "b_field before fieldline_trace");
+
+    // Detect separable lat-lon layout (nphi leading points share z[0]).
+    int np = 1;
+    while (np < N && std::abs(st.z[np] - st.z[0]) <= 1e-12)
+      ++np;
+    if (np < 2 || (N % np) != 0)
+      throw std::runtime_error(
+          "fieldline_trace (interp): requires a separable lat-lon surface grid");
+    nphi = np;
+    ntheta = N / nphi;
+    dphi = 2.0 * M_PI / nphi;
+
+    z_rows.resize(ntheta);
+    bool found_phi0 = false;
+    for (int i = 0; i < ntheta; ++i) {
+      const int base = i * nphi;
+      z_rows[i] = st.z[base];
+      if (i > 0 && z_rows[i] >= z_rows[i - 1])
+        throw std::runtime_error(
+            "fieldline_trace (interp): surface rows must be strictly descending in z");
+      if (!found_phi0) {
+        const double rxy = std::sqrt(st.x[base] * st.x[base] +
+                                     st.y[base] * st.y[base]);
+        if (rxy > 1e-9) {
+          phi0 = std::atan2(st.y[base], st.x[base]);
+          if (phi0 < 0.0)
+            phi0 += 2.0 * M_PI;
+          found_phi0 = true;
+        }
+      }
+    }
+    if (!found_phi0)
+      throw std::runtime_error(
+          "fieldline_trace (interp): could not determine longitude origin");
+  }
+
+  void operator()(double x, double y, double z, double &bx, double &by,
+                  double &bz) const {
+    const double r = std::sqrt(x * x + y * y + z * z);
+    if (r < state->radii.front() - 1e-6) {
+      bx = by = bz = 0.0;
+      return;
+    }
+
+    double r_eval = r;
+    double outer_scale = 1.0;
+    if (rss > 0.0 && r > rss) {
+      const double s = rss / r;
+      r_eval = rss;
+      outer_scale = s * s;
+    } else if (r_eval > state->radii.back()) {
+      r_eval = state->radii.back();
+    }
+
+    // Radial bracket in state->radii (ascending).
+    const auto &rad = state->radii;
+    int k0 = 0, k1 = 0;
+    double wr = 0.0;
+    if (r_eval <= rad.front()) {
+      k0 = k1 = 0;
+    } else if (r_eval >= rad.back()) {
+      k0 = k1 = state->n_radial - 1;
+    } else {
+      auto it = std::upper_bound(rad.begin(), rad.end(), r_eval);
+      k1 = static_cast<int>(it - rad.begin());
+      k0 = k1 - 1;
+      wr = (r_eval - rad[k0]) / (rad[k1] - rad[k0]);
+    }
+
+    // Colatitude (mu = z/r) bracket in z_rows (descending).
+    const double mu = std::max(-1.0, std::min(1.0, z / r));
+    int i0 = 0, i1 = 0;
+    double wi = 0.0;
+    if (mu >= z_rows.front()) {
+      i0 = i1 = 0;
+    } else if (mu <= z_rows.back()) {
+      i0 = i1 = ntheta - 1;
+    } else {
+      auto it = std::upper_bound(z_rows.begin(), z_rows.end(), mu,
+                                 std::greater<double>());
+      i1 = static_cast<int>(it - z_rows.begin());
+      i0 = i1 - 1;
+      wi = (z_rows[i0] - mu) / (z_rows[i0] - z_rows[i1]);
+    }
+
+    // Periodic longitude bracket.
+    double phi = std::atan2(y, x);
+    if (phi < 0.0)
+      phi += 2.0 * M_PI;
+    double fj = (phi - phi0) / dphi;
+    int j0 = static_cast<int>(std::floor(fj));
+    const double wj = fj - j0;
+    j0 = ((j0 % nphi) + nphi) % nphi;
+    const int j1 = (j0 + 1) % nphi;
+
+    const int N = state->n_surface;
+    const int p00 = i0 * nphi + j0, p01 = i0 * nphi + j1;
+    const int p10 = i1 * nphi + j0, p11 = i1 * nphi + j1;
+
+    auto trilerp = [&](const std::vector<double> &arr) {
+      const double c00 =
+          (1.0 - wj) * arr[idx3(k0, p00, N)] + wj * arr[idx3(k0, p01, N)];
+      const double c01 =
+          (1.0 - wj) * arr[idx3(k0, p10, N)] + wj * arr[idx3(k0, p11, N)];
+      const double c0 = (1.0 - wi) * c00 + wi * c01;
+
+      const double c10 =
+          (1.0 - wj) * arr[idx3(k1, p00, N)] + wj * arr[idx3(k1, p01, N)];
+      const double c11 =
+          (1.0 - wj) * arr[idx3(k1, p10, N)] + wj * arr[idx3(k1, p11, N)];
+      const double c1 = (1.0 - wi) * c10 + wi * c11;
+
+      return ((1.0 - wr) * c0 + wr * c1) * outer_scale;
+    };
+
+    const double br = trilerp(state->b_r);
+    const double bt = trilerp(state->b_theta);
+    const double bp = trilerp(state->b_phi);
+
+    // Project spherical (br, bt, bp) to Cartesian at (x, y, z).
+    const double cos_t = mu;
+    const double sin_t = std::sqrt(std::max(0.0, 1.0 - cos_t * cos_t));
+    const double rxy = r * sin_t;
+    const double cos_p = (rxy > 0.0) ? x / rxy : 1.0;
+    const double sin_p = (rxy > 0.0) ? y / rxy : 0.0;
+
+    bx = br * (sin_t * cos_p) + bt * (cos_t * cos_p) - bp * sin_p;
+    by = br * (sin_t * sin_p) + bt * (cos_t * sin_p) + bp * cos_p;
+    bz = br * cos_t - bt * sin_t;
+  }
+};
+
 // Project an inward step from (x, y, z) (r >= 1) along unit tangent (kx, ky, kz)
 // onto the unit sphere when an RK4 substep overshoots into r < 1, avoiding a
 // spurious null_point stop inside the source surface.
-void append_surface_hit(const SimState &state, double rss, double sign,
-                        int step, double ds, double x, double y, double z,
-                        double kx, double ky, double kz,
-                        std::vector<Vertex> &out) {
+template <typename EvalFn>
+void append_surface_hit(const EvalFn &eval_fn, double sign, int step, double ds,
+                        double x, double y, double z, double kx, double ky,
+                        double kz, std::vector<Vertex> &out) {
   const double b = x * kx + y * ky + z * kz;
   const double c = x * x + y * y + z * z - 1.0;
   const double disc = b * b - c;
@@ -84,7 +243,7 @@ void append_surface_hit(const SimState &state, double rss, double sign,
     hz /= hr;
   }
   double bx, by, bz;
-  eval_B_clamped_outer(state, rss, hx, hy, hz, bx, by, bz);
+  eval_fn(hx, hy, hz, bx, by, bz);
   out.push_back({sign * ((step - 1) * ds + t), hx, hy, hz, bx, by, bz});
 }
 
@@ -95,7 +254,8 @@ enum class Stop { footpoint, open, truncated, null_point };
 // dx/ds = sign * B/|B|. Appends vertices AFTER the seed (the caller owns the
 // seed vertex and passes its already-evaluated field bx0/by0/bz0 so step 1 and
 // every subsequent step reuse the previous vertex's B as k1: 4 evals/step).
-Stop trace_direction(const SimState &state, double rss, double sign,
+template <typename EvalFn>
+Stop trace_direction(const EvalFn &eval_fn, double sign,
                      const std::array<double, 3> &seed, double bx0, double by0,
                      double bz0, double ds, double r_end, double r_max,
                      int max_steps, double b_floor, std::vector<Vertex> &out) {
@@ -113,11 +273,10 @@ Stop trace_direction(const SimState &state, double rss, double sign,
     const double y2 = y + 0.5 * ds * k1y;
     const double z2 = z + 0.5 * ds * k1z;
     if (x2 * x2 + y2 * y2 + z2 * z2 < 1.0) {
-      append_surface_hit(state, rss, sign, step, ds, x, y, z, k1x, k1y, k1z,
-                         out);
+      append_surface_hit(eval_fn, sign, step, ds, x, y, z, k1x, k1y, k1z, out);
       return Stop::footpoint;
     }
-    eval_B_clamped_outer(state, rss, x2, y2, z2, bx, by, bz);
+    eval_fn(x2, y2, z2, bx, by, bz);
     bm = std::sqrt(bx * bx + by * by + bz * bz);
     if (!(bm > b_floor))
       return Stop::null_point;
@@ -128,11 +287,10 @@ Stop trace_direction(const SimState &state, double rss, double sign,
     const double y3 = y + 0.5 * ds * k2y;
     const double z3 = z + 0.5 * ds * k2z;
     if (x3 * x3 + y3 * y3 + z3 * z3 < 1.0) {
-      append_surface_hit(state, rss, sign, step, ds, x, y, z, k1x, k1y, k1z,
-                         out);
+      append_surface_hit(eval_fn, sign, step, ds, x, y, z, k1x, k1y, k1z, out);
       return Stop::footpoint;
     }
-    eval_B_clamped_outer(state, rss, x3, y3, z3, bx, by, bz);
+    eval_fn(x3, y3, z3, bx, by, bz);
     bm = std::sqrt(bx * bx + by * by + bz * bz);
     if (!(bm > b_floor))
       return Stop::null_point;
@@ -143,11 +301,10 @@ Stop trace_direction(const SimState &state, double rss, double sign,
     const double y4 = y + ds * k3y;
     const double z4 = z + ds * k3z;
     if (x4 * x4 + y4 * y4 + z4 * z4 < 1.0) {
-      append_surface_hit(state, rss, sign, step, ds, x, y, z, k1x, k1y, k1z,
-                         out);
+      append_surface_hit(eval_fn, sign, step, ds, x, y, z, k1x, k1y, k1z, out);
       return Stop::footpoint;
     }
-    eval_B_clamped_outer(state, rss, x4, y4, z4, bx, by, bz);
+    eval_fn(x4, y4, z4, bx, by, bz);
     bm = std::sqrt(bx * bx + by * by + bz * bz);
     if (!(bm > b_floor))
       return Stop::null_point;
@@ -159,8 +316,7 @@ Stop trace_direction(const SimState &state, double rss, double sign,
     const double nz = z + (ds / 6.0) * (k1z + 2 * k2z + 2 * k3z + k4z);
     const double r = std::sqrt(nx * nx + ny * ny + nz * nz);
     if (r < 1.0) {
-      append_surface_hit(state, rss, sign, step, ds, x, y, z, k1x, k1y, k1z,
-                         out);
+      append_surface_hit(eval_fn, sign, step, ds, x, y, z, k1x, k1y, k1z, out);
       return Stop::footpoint;
     }
 
@@ -170,7 +326,7 @@ Stop trace_direction(const SimState &state, double rss, double sign,
 
     // Evaluate B at the accepted vertex once; stored in out and reused as k1
     // of the next step.
-    eval_B_clamped_outer(state, rss, x, y, z, bx, by, bz);
+    eval_fn(x, y, z, bx, by, bz);
     out.push_back({sign * step * ds, x, y, z, bx, by, bz});
 
     if (r < r_end)
@@ -308,7 +464,8 @@ const char *stop_name(Stop s) {
   return "unknown";
 }
 
-FieldLine trace_one(const SimState &state, const RunConfig &cfg, double rss,
+template <typename EvalFn>
+FieldLine trace_one(const EvalFn &eval_fn, const RunConfig &cfg,
                     const std::array<double, 3> &seed, double ds, double r_end,
                     double r_escape, double b_floor) {
     FieldLine line;
@@ -317,12 +474,12 @@ FieldLine trace_one(const SimState &state, const RunConfig &cfg, double rss,
     // Evaluate B at the seed once; reused as k1 for both backward and forward
     // traces and stored in the s = 0 vertex.
     double bx0, by0, bz0;
-    eval_B_clamped_outer(state, rss, seed[0], seed[1], seed[2], bx0, by0, bz0);
+    eval_fn(seed[0], seed[1], seed[2], bx0, by0, bz0);
 
     // Backward half (against B), reversed so s increases along the line,
     // then the seed vertex at s = 0, then the forward half.
     std::vector<Vertex> back;
-    const Stop sb = trace_direction(state, rss, -1.0, seed, bx0, by0, bz0, ds,
+    const Stop sb = trace_direction(eval_fn, -1.0, seed, bx0, by0, bz0, ds,
                                     r_end, r_escape, cfg.fieldline_max_steps,
                                     b_floor, back);
     std::reverse(back.begin(), back.end());
@@ -331,7 +488,7 @@ FieldLine trace_one(const SimState &state, const RunConfig &cfg, double rss,
     line.vertices.push_back(
         {0.0, seed[0], seed[1], seed[2], bx0, by0, bz0});
 
-    const Stop sf = trace_direction(state, rss, 1.0, seed, bx0, by0, bz0, ds,
+    const Stop sf = trace_direction(eval_fn, 1.0, seed, bx0, by0, bz0, ds,
                                     r_end, r_escape, cfg.fieldline_max_steps,
                                     b_floor, line.vertices);
 
@@ -400,6 +557,16 @@ void FieldlineModule::execute(const RunConfig &cfg, SimState &state) {
     r_escape = rss;
 
 
+  const bool use_interp = (cfg.fieldline_eval_mode == "interp");
+  if (!use_interp && cfg.fieldline_eval_mode != "direct")
+    throw std::runtime_error(
+        "fieldline_eval_mode must be direct or interp, got: " +
+        cfg.fieldline_eval_mode);
+
+  VolumeFieldInterpolator interp;
+  if (use_interp)
+    interp.init(state, rss);
+
   if (cfg.fieldline_batch_size < 0) throw std::runtime_error("Negative batch size");
   const double preparation = seconds(prep_start);
   const auto seed_start = Clock::now();
@@ -421,15 +588,27 @@ void FieldlineModule::execute(const RunConfig &cfg, SimState &state) {
   }
   double integration = 0, conversion = 0, serialization = 0;
   std::vector<FieldLine> representative;
+  auto direct_eval = [&](double x, double y, double z, double &bx, double &by,
+                         double &bz) {
+    eval_B_clamped_outer(state, rss, x, y, z, bx, by, bz);
+  };
   for (std::size_t begin = 0; begin < seeds.size(); begin += batch) {
     const std::size_t end = std::min(begin + batch, seeds.size());
     std::vector<FieldLine> lines(end-begin);
     const auto integration_start = Clock::now();
+    if (use_interp) {
 #pragma omp parallel for schedule(dynamic) default(none)                       \
-    shared(seeds, lines, state, cfg, rss, ds, r_end, r_escape, b_floor, begin, end)
-    for (std::size_t i = begin; i < end; ++i)
-      lines[i-begin] = trace_one(state, cfg, rss, seeds[i], ds, r_end,
-                                 r_escape, b_floor);
+    shared(seeds, lines, interp, cfg, ds, r_end, r_escape, b_floor, begin, end)
+      for (std::size_t i = begin; i < end; ++i)
+        lines[i - begin] = trace_one(interp, cfg, seeds[i], ds, r_end,
+                                     r_escape, b_floor);
+    } else {
+#pragma omp parallel for schedule(dynamic) default(none)                       \
+    shared(seeds, lines, direct_eval, cfg, ds, r_end, r_escape, b_floor, begin, end)
+      for (std::size_t i = begin; i < end; ++i)
+        lines[i - begin] = trace_one(direct_eval, cfg, seeds[i], ds, r_end,
+                                     r_escape, b_floor);
+    }
     const double batch_integration = seconds(integration_start);
     integration += batch_integration;
     const auto conversion_start = Clock::now();

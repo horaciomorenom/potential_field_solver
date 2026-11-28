@@ -51,6 +51,8 @@ RunConfig read_namelist(const std::string &filename) {
       ss >> cfg.radial_grid_type;
     } else if (key == "source_surface_radius") {
       ss >> cfg.source_surface_radius;
+    } else if (key == "fieldline_eval_mode") {
+      ss >> cfg.fieldline_eval_mode;
     } else if (key == "fieldline_seed_mode") {
       ss >> cfg.fieldline_seed_mode;
     } else if (key == "fieldline_seed_file") {
