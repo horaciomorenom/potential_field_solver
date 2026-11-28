@@ -94,7 +94,7 @@ Every run is controlled by a plain-text namelist. Lines starting with `#` are co
 | `fieldline_r_seed` | double | 0 (auto) | Seed radius; auto = 1 + h with h = √(4π/N) |
 | `fieldline_step` | double | 0 (auto) | RK4 arc-length step; auto = 0.25 h |
 | `fieldline_r_end` | double | 0 (auto) | Footpoint termination radius; auto = 1 + 0.5 h |
-| `fieldline_r_max` | double | 2.5 | Escape radius — lines crossing it are `open` |
+| `fieldline_r_max` | double | 0 (auto) | Escape radius — lines crossing it are `open`; auto = R_ss when `source_surface_radius > 0`, else 2.5 |
 | `fieldline_max_steps` | int | 10000 | Step budget per direction per line |
 | `fieldline_output_file` | string | `outputs/fieldlines.csv` | Field-line polyline CSV path |
 | `modules` | list | — | Pipeline stages, space-separated, in execution order |

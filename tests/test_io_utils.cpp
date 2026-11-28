@@ -106,6 +106,7 @@ PFS_TEST(io, defaults_when_keys_absent) {
   PFS_CHECK(cfg.fieldline_n_theta == 8);
   PFS_CHECK(cfg.fieldline_n_phi == 16);
   PFS_CHECK(cfg.fieldline_n_seeds == 128);
+  PFS_CHECK_CLOSE(cfg.fieldline_r_max, 0.0, 1e-15);
   PFS_CHECK(cfg.fieldline_max_steps == 10000);
   PFS_CHECK(cfg.fieldline_output_file == "outputs/fieldlines.csv");
   PFS_CHECK(cfg.modules.empty());

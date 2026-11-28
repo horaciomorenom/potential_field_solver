@@ -179,6 +179,78 @@ PFS_TEST(fieldline, pfss_escape_radius_bounds_lines) {
     PFS_CHECK(valid_status(li.status));
 }
 
+PFS_TEST(fieldline, pfss_escape_radius_tracks_large_rss_and_explicit_override) {
+  auto max_vertex_radius = [](const std::string &csv_path) {
+    const pfstest::CsvTable t = read_csv(csv_path);
+    double max_r = 0.0;
+    for (const auto &row : t.rows) {
+      const double r = std::sqrt(row[2] * row[2] + row[3] * row[3] +
+                                 row[4] * row[4]);
+      max_r = std::max(max_r, r);
+    }
+    return max_r;
+  };
+
+  // Case 1: R_ss = 3.5 with default fieldline_r_max (0 = auto) must trace open
+  // lines all the way to R_ss = 3.5 rather than truncating at 2.5.
+  {
+    pfstest::TempDir tmp;
+    RunConfig cfg = fieldline_cfg(tmp);
+    cfg.source_surface_radius = 3.5;
+    SimState st;
+    run_latlon(cfg, st);
+    run_bcs(cfg, st);
+    PFS_CHECK_NOTHROW(FieldlineModule().execute(cfg, st));
+
+    const double ds = 0.25 * std::sqrt(4.0 * M_PI / st.n_surface);
+    const double max_r = max_vertex_radius(cfg.fieldline_output_file);
+    PFS_CHECK_MSG(max_r >= 3.5,
+                  "open PFSS lines stopped early at r=" << max_r
+                                                        << " (expected >= 3.5)");
+    PFS_CHECK_MSG(max_r <= 3.5 + ds + 1e-9,
+                  "field line reached r=" << max_r << " beyond R_ss + ds");
+  }
+
+  // Case 2: explicit fieldline_r_max < R_ss still wins.
+  {
+    pfstest::TempDir tmp;
+    RunConfig cfg = fieldline_cfg(tmp);
+    cfg.source_surface_radius = 3.5;
+    cfg.fieldline_r_max = 2.0;
+    SimState st;
+    run_latlon(cfg, st);
+    run_bcs(cfg, st);
+    PFS_CHECK_NOTHROW(FieldlineModule().execute(cfg, st));
+
+    const double ds = 0.25 * std::sqrt(4.0 * M_PI / st.n_surface);
+    const double max_r = max_vertex_radius(cfg.fieldline_output_file);
+    PFS_CHECK_MSG(max_r >= 2.0,
+                  "expected open lines to reach explicit r_max=2.0, got "
+                      << max_r);
+    PFS_CHECK_MSG(max_r <= 2.0 + ds + 1e-9,
+                  "field line reached r=" << max_r << " beyond r_max + ds");
+  }
+
+  // Case 3: explicit fieldline_r_max > R_ss is clamped to R_ss.
+  {
+    pfstest::TempDir tmp;
+    RunConfig cfg = fieldline_cfg(tmp);
+    cfg.source_surface_radius = 2.0;
+    cfg.fieldline_r_max = 4.0;
+    SimState st;
+    run_latlon(cfg, st);
+    run_bcs(cfg, st);
+    PFS_CHECK_NOTHROW(FieldlineModule().execute(cfg, st));
+
+    const double ds = 0.25 * std::sqrt(4.0 * M_PI / st.n_surface);
+    const double max_r = max_vertex_radius(cfg.fieldline_output_file);
+    PFS_CHECK_MSG(max_r >= 2.0,
+                  "expected open lines to reach clamped R_ss=2.0, got " << max_r);
+    PFS_CHECK_MSG(max_r <= 2.0 + ds + 1e-9,
+                  "field line reached r=" << max_r << " beyond R_ss + ds");
+  }
+}
+
 PFS_TEST(fieldline, deterministic_output) {
   pfstest::TempDir tmp;
   RunConfig cfg = fieldline_cfg(tmp);

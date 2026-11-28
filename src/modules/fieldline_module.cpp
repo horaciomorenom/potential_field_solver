@@ -297,14 +297,17 @@ void FieldlineModule::execute(const RunConfig &cfg, SimState &state) {
 
   const double rss = cfg.source_surface_radius;
 
-  // With a source surface the escape radius IS the source surface: above it
-  // the field is purely radial by construction, so a line that reaches R_ss is
+  // With a source surface the escape radius defaults to R_ss: above it the
+  // field is purely radial by construction, so a line that reaches R_ss is
   // open in the PFSS sense and there is nothing to trace further (the kernel is
-  // not even defined out there). An explicit fieldline_r_max still wins, but it
-  // is clamped so the tracer cannot step outside the domain.
-  double r_escape = cfg.fieldline_r_max;
-  if (rss > 0.0)
-    r_escape = (r_escape > 0.0 && r_escape < rss) ? r_escape : rss;
+  // not even defined out there). An explicit fieldline_r_max (> 0) still wins,
+  // but is clamped to R_ss so the tracer cannot step outside the domain.
+  // Without a source surface, 0 (auto) defaults to 2.5.
+  double r_escape = (cfg.fieldline_r_max > 0.0)
+                        ? cfg.fieldline_r_max
+                        : (rss > 0.0 ? rss : 2.5);
+  if (rss > 0.0 && r_escape > rss)
+    r_escape = rss;
 
 
   if (cfg.fieldline_batch_size < 0) throw std::runtime_error("Negative batch size");

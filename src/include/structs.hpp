@@ -32,7 +32,8 @@ struct RunConfig {
 
   // Field-line tracing (fieldline_trace module). Lengths marked "0 = auto"
   // are derived at run time from the mean surface spacing h = sqrt(4*pi/N):
-  // r_seed -> 1 + h, step -> 0.25*h, r_end -> 1 + 0.5*h.
+  // r_seed -> 1 + h, step -> 0.25*h, r_end -> 1 + 0.5*h; r_max -> R_ss when
+  // source_surface_radius > 0, else 2.5.
   std::string fieldline_seed_mode = "grid"; // grid | flux | file
   std::string fieldline_seed_file; // ordered CSV x,y,z in solar radii
   int fieldline_batch_size = 0; // 0 = all seeds in one OpenMP loop
@@ -46,7 +47,7 @@ struct RunConfig {
   double fieldline_r_seed = 0.0;  // seed radius (0 = auto)
   double fieldline_step = 0.0;    // RK4 arc-length step (0 = auto)
   double fieldline_r_end = 0.0;   // footpoint termination radius (0 = auto)
-  double fieldline_r_max = 2.5;   // open-field escape radius
+  double fieldline_r_max = 0.0;   // open-field escape radius (0 = auto)
   int fieldline_max_steps = 10000; // per direction, per line
   std::string fieldline_output_file = "outputs/fieldlines.csv";
 
