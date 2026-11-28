@@ -106,7 +106,7 @@ def metadata(started, imported, solved, adapter, settings):
 def main(config):
     started = perf_counter_ns()
     spec = json.loads(Path(config).read_text()); settings = spec['settings']
-    folder = Path(spec['folder']); root = folder.parents[2]
+    folder = Path(spec['folder']); root = Path(spec['root']) if 'root' in spec else folder.parents[2]
     configure_environment(root, settings['threads'])
     import csv
     import numpy as np
@@ -127,12 +127,22 @@ def main(config):
         xyz = np.loadtxt(spec['seed_file'], delimiter=',', skiprows=1, ndmin=2)
         inp = pfsspy.Input(m, settings['nrho'], settings['rss'])
         boundary = elapsed(t)
+        class CompileTimeAccumulator(event.Listener):
+            def __init__(self):
+                self._starts = []
+                self.total = 0.0
+            def on_start(self, ev):
+                self._starts.append(perf_counter_ns())
+            def on_end(self, ev):
+                if self._starts:
+                    self.total += (perf_counter_ns() - self._starts.pop()) / 1e9
+
         t = perf_counter_ns()
-        compilation = event.TimingListener()
+        compilation = CompileTimeAccumulator()
         with event.install_listener('numba:compile', compilation):
             output = pfsspy.pfss(inp)
         solve = elapsed(t)
-        jit_compile = compilation.duration if compilation.done else 0.0
+        jit_compile = compilation.total
         append_jsonl(folder/'checkpoints.jsonl', {'type': 'initialization',
             'imports': imported, 'jit_compile_seconds_within_solve': jit_compile,
             'solve_excluding_jit_seconds': max(0, solve-jit_compile)})

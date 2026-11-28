@@ -246,7 +246,7 @@ def sensitivity(args, manifest, seeds):
         for name, backend, nrho, step_factor in variants:
             settings = {'backend': backend, 'threads': args.threads, 'nrho': nrho, 'rss': 2.5,
                 'cpp_step': .003481428*step_factor, 'fortran_step': .5*step_factor,
-                'max_steps': 10000, 'batch_size': 24, 'milestones': [24],
+                'max_steps': int(round(10000 / step_factor)), 'batch_size': 24, 'milestones': [24],
                 'cold_public_api': False, 'seed_radius': 1.06, 'footpoint_radius_cpp': 1.03}
             ident = fingerprint({'case_sha': case['sha256'], 'seeds': seeds.tolist(),
                                  'settings': settings, 'code': code, 'environment': env})
@@ -268,14 +268,14 @@ def sensitivity(args, manifest, seeds):
                 configure_environment(root, args.threads)
                 np.savetxt(folder/'seeds.csv', seeds, delimiter=',', header='x,y,z', comments='', fmt='%.17g')
                 write_json(folder/'worker.json', {'case': case, 'settings': settings, 'folder': str(folder),
-                                                'seed_file': str(folder/'seeds.csv')})
+                                                'root': str(root), 'seed_file': str(folder/'seeds.csv')})
                 if backend == 'cpp':
                     config = {'modules': 'magnetogram fieldline_trace', 'magnetogram_file': case['file'],
                         'remove_monopole': 'false', 'source_surface_radius': 2.5,
                         'fieldline_seed_mode': 'file', 'fieldline_seed_file': folder/'seeds.csv',
                         'fieldline_batch_size': 24, 'fieldline_write_output': 'false',
                         'fieldline_r_seed': 1.06, 'fieldline_r_end': 1.03, 'fieldline_r_max': 2.5,
-                        'fieldline_step': settings['cpp_step'], 'fieldline_max_steps': 10000,
+                        'fieldline_step': settings['cpp_step'], 'fieldline_max_steps': settings['max_steps'],
                         'fieldline_metrics_file': folder/'checkpoints.jsonl',
                         'fieldline_diagnostics_file': folder/'diagnostics.csv',
                         'fieldline_representative_file': folder/'representative.csv'}

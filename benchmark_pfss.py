@@ -8,6 +8,7 @@ import argparse
 import csv
 import hashlib
 import importlib.metadata
+import importlib.util
 import json
 import math
 import os
@@ -482,7 +483,12 @@ def run(args):
                 print('resume:', key, flush=True); continue
         if sha(case['file']) != case['sha256']:
             raise ValueError(f'Canonical input changed: {case["file"]}')
-        estimated = memory_budget(case['nphi'], case['ntheta'], args.nrho, factor) if backend == 'pfsspy' else GIB
+        if backend == 'pfsspy':
+            estimated = memory_budget(case['nphi'], case['ntheta'], args.nrho, factor)
+        elif backend == 'cpp_volume':
+            estimated = 4 * 8 * case['nphi'] * case['ntheta'] * (args.nrho + 1) + GIB // 4
+        else:
+            estimated = GIB
         gate = memory_gate(estimated, args.memory_limit)
         base = {'comparison_fingerprint': experiment, 'case': case, 'settings': settings, 'fingerprint': ident, 'folder': str(folder),
                 'memory': gate, 'started_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
@@ -491,11 +497,13 @@ def run(args):
             write_json(result_path, base); append_jsonl(root/'measurements.jsonl', base); continue
         configure_environment(root, threads)
         np.savetxt(folder/'seeds.csv', seeds[:phase], delimiter=',', header='x,y,z', comments='', fmt='%.17g')
-        worker = {'case': case, 'settings': settings, 'folder': str(folder), 'seed_file': str(folder/'seeds.csv')}
+        worker = {'case': case, 'settings': settings, 'folder': str(folder), 'root': str(root), 'seed_file': str(folder/'seeds.csv')}
         write_json(folder/'worker.json', worker)
-        if backend == 'cpp':
-            cfg = {'modules': 'magnetogram fieldline_trace', 'magnetogram_file': case['file'],
+        if backend in ('cpp', 'cpp_volume'):
+            cfg = {'modules': 'magnetogram radial_grid b_field fieldline_trace' if backend == 'cpp_volume' else 'magnetogram fieldline_trace',
+                   'magnetogram_file': case['file'],
                    'remove_monopole': 'false', 'source_surface_radius': 2.5,
+                   'fieldline_eval_mode': 'interp' if backend == 'cpp_volume' else 'direct',
                    'fieldline_seed_mode': 'file', 'fieldline_seed_file': folder/'seeds.csv',
                    'fieldline_batch_size': settings['batch_size'], 'fieldline_write_output': 'false',
                    'fieldline_r_seed': 1.06, 'fieldline_r_end': 1.03,
@@ -503,6 +511,8 @@ def run(args):
                    'fieldline_max_steps': 10000, 'fieldline_metrics_file': folder/'checkpoints.jsonl',
                    'fieldline_diagnostics_file': folder/'diagnostics.csv',
                    'fieldline_representative_file': folder/'representative.csv'}
+            if backend == 'cpp_volume':
+                cfg.update({'n_radial': args.nrho + 1, 'r_max': 2.5, 'radial_grid_type': 'log'})
             (folder/'namelist.txt').write_text(''.join(f'{k} {v}\n' for k, v in cfg.items()))
             cmd = [str(REPO/'build/executables/potential_solver'), str(folder/'namelist.txt')]
         else:
@@ -520,9 +530,10 @@ def run(args):
         measured['peak_rss_bytes'] = max(measured['sampled_peak_rss_bytes'], metadata.get('self_peak_rss_bytes', 0))
         checkpoints = [r for r in rows if r.get('type') == 'checkpoint']
         boundary = sum(r['seconds'] for r in rows if r.get('type') == 'module' and r['module'] == 'magnetogram')
+        cpp_solve = sum(r['seconds'] for r in rows if r.get('type') == 'module' and r['module'] in ('radial_grid', 'b_field')) if backend == 'cpp_volume' else None
         for cp in checkpoints:
             cp.setdefault('boundary', boundary)
-            cp.setdefault('solve', None)
+            cp.setdefault('solve', cpp_solve)
             cp.setdefault('tracer_setup', cp.get('preparation', 0)+cp.get('seed_setup', 0))
             cp['cumulative'] = cp['boundary']+(cp['solve'] or 0)+cp['tracer_setup']+cp['integration']+cp['conversion']
         completed = sorted(set(c['seeds'] for c in checkpoints) & set(settings['milestones']))
@@ -580,7 +591,10 @@ def report(args):
     for dataset, threads in sorted(set((r['dataset'], r['threads']) for r in usable)):
         rows = [r for r in usable if r['dataset'] == dataset and r['threads'] == threads]
         fig, axes = plt.subplots(2, 2, figsize=(12, 8), layout='constrained')
-        for backend, color in [('cpp', 'tab:blue'), ('pfsspy', 'tab:orange')]:
+        all_sizes = sorted(set(r['pixels'] for r in rows))
+        size_pos = {s: idx for idx, s in enumerate(all_sizes)}
+        backend_specs = [('cpp', 'tab:blue', -0.26), ('cpp_volume', 'tab:green', 0.0), ('pfsspy', 'tab:orange', 0.26)]
+        for backend, color, dx in backend_specs:
             sizes = sorted(set(r['pixels'] for r in rows if r['backend'] == backend))
             if not sizes:
                 continue
@@ -590,11 +604,11 @@ def report(args):
             selected = [r for r in at_k0 if r['study_max_seeds'] == min(
                 v['study_max_seeds'] for v in at_k0 if v['pixels'] == r['pixels'])]
             sizes = sorted(set(r['pixels'] for r in selected))
-            offset = .98 if backend == 'cpp' else 1.02
+            xs = np.array([size_pos[s] + dx for s in sizes])
             bottoms = np.zeros(len(sizes))
             for stage, alpha in [('boundary', .35), ('solve', .55), ('tracer_setup', .7), ('integration', 1), ('conversion', .85)]:
                 vals = [np.median([0 if r[stage] == 'not required' else r[stage] for r in selected if r['pixels'] == size]) for size in sizes]
-                axes[0, 0].bar(np.array(sizes)*offset, vals, width=np.array(sizes)*.03, bottom=bottoms,
+                axes[0, 0].bar(xs, vals, width=0.24, bottom=bottoms,
                                color=color, alpha=alpha, label=f'{backend}: {stage}')
                 bottoms += vals
             for pixels in sorted(set(r['pixels'] for r in rows if r['backend'] == backend)):
@@ -607,6 +621,8 @@ def report(args):
             for axis, metric in [(axes[1, 0], 'throughput'), (axes[1, 1], 'peak_rss_gib')]:
                 vals = [np.median([r[metric] for r in selected if r['pixels'] == s]) for s in sizes]
                 axis.plot(sizes, vals, 'o-', color=color, label=backend)
+        axes[0, 0].set_xticks(range(len(all_sizes)))
+        axes[0, 0].set_xticklabels([f'{s:,}' for s in all_sizes], rotation=20, fontsize=7)
         titles = ['Stage times at smallest seed milestone', 'Solve once: cumulative T(K)', 'Integration throughput', 'Peak process RSS']
         ylabs = ['Seconds', 'Seconds', 'Seeds / second', 'GiB']
         for ax, title, ylabel in zip(axes.ravel(), titles, ylabs):
@@ -688,7 +704,7 @@ def parser():
         if command == 'run':
             q.add_argument('--threads', type=lambda x: list(map(int, x.split(','))), default=[1, 14])
             q.add_argument('--repetitions', type=int, default=3)
-            q.add_argument('--backends', nargs='+', choices=['cpp', 'pfsspy'], default=['cpp', 'pfsspy'])
+            q.add_argument('--backends', nargs='+', choices=['cpp', 'cpp_volume', 'pfsspy'], default=['cpp', 'cpp_volume', 'pfsspy'])
             q.add_argument('--datasets', nargs='+', choices=['gong', 'hmi'])
             q.add_argument('--timeout', type=float, default=600, help='Seconds per worker')
             q.add_argument('--invocation-timeout', type=float, default=3600, help='Seconds for this invocation')

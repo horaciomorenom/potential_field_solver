@@ -44,10 +44,10 @@ def analytic_dipole(xyz, rss=2.5):
     return np.column_stack((br, bt, np.zeros_like(br)))
 
 
-def invariant_drift(xyz):
+def invariant_drift(xyz, rss=2.5):
     import numpy as np
     r = np.linalg.norm(xyz, axis=1)
-    q = (1-(xyz[:, 2]/r)**2)*(r*r+2*2.5**3/r)
+    q = (1-(xyz[:, 2]/r)**2)*(r*r+2*rss**3/r)
     return float(np.ptp(q)/np.mean(q)) if len(q) and np.mean(q) else 0.0
 
 
