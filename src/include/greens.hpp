@@ -50,15 +50,17 @@
 // Kokkos port. The source-surface (PFSS) kernel is built on top of these as an
 // additive correction -- see SourceSurface below.
 // ---------------------------------------------------------------------------
-inline double green_function(double xs, double ys, double zs, double xt,
-                             double yt, double zt) {
+inline double green_function_precomp(double xs, double ys, double zs, double xt,
+                                     double yt, double zt, double rt) {
   const double R = std::sqrt((xs - xt) * (xs - xt) + (ys - yt) * (ys - yt) +
                              (zs - zt) * (zs - zt));
+  return (2.0 / R) + std::log((R + rt - 1.0) / (R + rt + 1.0));
+}
 
-  // Target radius; the source is on the unit sphere by construction.
+inline double green_function(double xs, double ys, double zs, double xt,
+                             double yt, double zt) {
   const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
-
-  return (2 / R) + std::log((R + rt - 1) / (R + rt + 1));
+  return green_function_precomp(xs, ys, zs, xt, yt, zt, rt);
 }
 
 // ---------------------------------------------------------------------------
@@ -82,14 +84,14 @@ inline double green_function(double xs, double ys, double zs, double xt,
 // which plays the same role for the field-line tracer's near-surface
 // singularity subtraction as the scalar moment does in potential_module.cpp.
 // ---------------------------------------------------------------------------
-inline void green_function_gradient(double xs, double ys, double zs, double xt,
-                                    double yt, double zt, double &gx,
-                                    double &gy, double &gz) {
+inline void green_function_gradient_precomp(double xs, double ys, double zs,
+                                            double xt, double yt, double zt,
+                                            double rt, double &gx, double &gy,
+                                            double &gz) {
   const double dx = xt - xs;
   const double dy = yt - ys;
   const double dz = zt - zs;
   const double R = std::sqrt(dx * dx + dy * dy + dz * dz);
-  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
 
   const double A = R + rt;
   const double c_log = 2.0 / (A * A - 1.0);
@@ -99,6 +101,13 @@ inline void green_function_gradient(double xs, double ys, double zs, double xt,
   gx = c_R * dx + c_r * xt;
   gy = c_R * dy + c_r * yt;
   gz = c_R * dz + c_r * zt;
+}
+
+inline void green_function_gradient(double xs, double ys, double zs, double xt,
+                                    double yt, double zt, double &gx,
+                                    double &gy, double &gz) {
+  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
+  green_function_gradient_precomp(xs, ys, zs, xt, yt, zt, rt, gx, gy, gz);
 }
 
 // ---------------------------------------------------------------------------
@@ -276,20 +285,16 @@ inline double green_moment(double rt, double rss) {
                      : 4.0 * M_PI / rt;
 }
 
-// PFSS kernel: open kernel plus the truncated correction series, summed by the
-// standard three-term Legendre recurrence. Falls back to the open kernel
-// bit-for-bit when the source surface is inactive.
-inline double green_function(double xs, double ys, double zs, double xt,
-                             double yt, double zt, const SourceSurface &ss) {
-  const double g = green_function(xs, ys, zs, xt, yt, zt);
+// PFSS kernel with precomputed target radius rt and unit direction r_hat.
+inline double green_function_precomp(double xs, double ys, double zs, double xt,
+                                     double yt, double zt, double rt,
+                                     double rhx, double rhy, double rhz,
+                                     const SourceSurface &ss) {
+  const double g = green_function_precomp(xs, ys, zs, xt, yt, zt, rt);
   if (!ss.active())
     return g;
 
-  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
-  // The source is on the unit sphere, so cos(gamma) is just the scaled dot
-  // product. (The open kernel deliberately avoids forming it; the correction
-  // needs it back.)
-  double u = (xt * xs + yt * ys + zt * zs) / rt;
+  double u = xs * rhx + ys * rhy + zs * rhz;
   u = (u > 1.0) ? 1.0 : ((u < -1.0) ? -1.0 : u);
 
   double p0 = 1.0, p1 = u;
@@ -305,33 +310,32 @@ inline double green_function(double xs, double ys, double zs, double xt,
   return g + sum;
 }
 
-// Target gradient of the PFSS kernel. Differentiating C_l(r) P_l(u) with
-// r_hat = x_t/r_t and grad_t u = (x_s - u r_hat)/r_t:
-//
-//   grad_t [C_l P_l] = C_l'(r) P_l(u) r_hat + C_l(r) P_l'(u) (x_s - u r_hat)/r_t
-//
-// P_l and P_l' are carried in the same recurrence, the latter from
-// differentiating the three-term relation:
-//
-//   l P_l' = (2l-1)(P_{l-1} + u P_{l-1}') - (l-1) P_{l-2}'
-inline void green_function_gradient(double xs, double ys, double zs, double xt,
-                                    double yt, double zt,
-                                    const SourceSurface &ss, double &gx,
-                                    double &gy, double &gz) {
-  green_function_gradient(xs, ys, zs, xt, yt, zt, gx, gy, gz);
+inline double green_function(double xs, double ys, double zs, double xt,
+                             double yt, double zt, const SourceSurface &ss) {
+  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
+  return green_function_precomp(xs, ys, zs, xt, yt, zt, rt, xt / rt, yt / rt,
+                                zt / rt, ss);
+}
+
+// Target gradient of the PFSS kernel with precomputed rt and r_hat.
+inline void green_function_gradient_precomp(double xs, double ys, double zs,
+                                            double xt, double yt, double zt,
+                                            double rt, double rhx, double rhy,
+                                            double rhz, const SourceSurface &ss,
+                                            double &gx, double &gy,
+                                            double &gz) {
+  green_function_gradient_precomp(xs, ys, zs, xt, yt, zt, rt, gx, gy, gz);
   if (!ss.active())
     return;
 
-  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
-  const double rhx = xt / rt, rhy = yt / rt, rhz = zt / rt;
   double u = xs * rhx + ys * rhy + zs * rhz;
   u = (u > 1.0) ? 1.0 : ((u < -1.0) ? -1.0 : u);
 
   double p0 = 1.0, p1 = u;   // P_{l-1}, P_l
   double d0 = 0.0, d1 = 1.0; // P'_{l-1}, P'_l
 
-  double radial = ss.cp[0] * p0;    // sum (2l+1) C_l' P_l
-  double tangent = 0.0;             // sum (2l+1) C_l  P_l'
+  double radial = ss.cp[0] * p0; // sum (2l+1) C_l' P_l
+  double tangent = 0.0;          // sum (2l+1) C_l  P_l'
   if (ss.lmax >= 1) {
     radial += ss.cp[1] * p1;
     tangent += ss.c[1] * d1;
@@ -351,4 +355,13 @@ inline void green_function_gradient(double xs, double ys, double zs, double xt,
   gx += radial * rhx + t * (xs - u * rhx);
   gy += radial * rhy + t * (ys - u * rhy);
   gz += radial * rhz + t * (zs - u * rhz);
+}
+
+inline void green_function_gradient(double xs, double ys, double zs, double xt,
+                                    double yt, double zt,
+                                    const SourceSurface &ss, double &gx,
+                                    double &gy, double &gz) {
+  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
+  green_function_gradient_precomp(xs, ys, zs, xt, yt, zt, rt, xt / rt, yt / rt,
+                                  zt / rt, ss, gx, gy, gz);
 }

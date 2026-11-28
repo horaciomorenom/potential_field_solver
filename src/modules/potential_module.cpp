@@ -139,9 +139,11 @@ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
       // than merely algebraically equal.
       const double g =
           ss.active()
-              ? green_function(state.x[j], state.y[j], state.z[j], xt, yt, zt,
-                               ss)
-              : green_function(state.x[j], state.y[j], state.z[j], xt, yt, zt);
+              ? green_function_precomp(state.x[j], state.y[j], state.z[j], xt,
+                                       yt, zt, rk, state.x[i], state.y[i],
+                                       state.z[i], ss)
+              : green_function_precomp(state.x[j], state.y[j], state.z[j], xt,
+                                       yt, zt, rk);
 
       sum += state.grad_r[j] * g * state.areas[j];
       if (subtract)

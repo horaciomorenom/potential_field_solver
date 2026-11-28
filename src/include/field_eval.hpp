@@ -122,6 +122,9 @@ inline void eval_B(const SimState &state, double rss, double xt, double yt,
   SourceSurface ss;
   ss_init(ss, rss, rt);
 
+  const double inv_rt = 1.0 / rt;
+  const double rhx = xt * inv_rt, rhy = yt * inv_rt, rhz = zt * inv_rt;
+
   double sx = 0, sy = 0, sz = 0; // sum_{j != i*} g_j gradG_j A_j
   double kx = 0, ky = 0, kz = 0; // sum_{j != i*} gradG_j A_j
   int istar = -1;
@@ -155,8 +158,8 @@ inline void eval_B(const SimState &state, double rss, double xt, double yt,
     }
 
     double gx, gy, gz;
-    green_function_gradient(state.x[j], state.y[j], state.z[j], xt, yt, zt, ss,
-                            gx, gy, gz);
+    green_function_gradient_precomp(state.x[j], state.y[j], state.z[j], xt, yt,
+                                    zt, rt, rhx, rhy, rhz, ss, gx, gy, gz);
     const double A = state.areas[j];
     const double ax = gx * A;
     const double ay = gy * A;
