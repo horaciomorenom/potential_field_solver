@@ -106,7 +106,7 @@ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
   {
     SourceSurface ss;
 
-#pragma omp for schedule(static)
+#pragma omp for schedule(guided)
   for (int t = 0; t < n_targets; ++t) {
     // Inverse of idx3(k, i, N): the flattening is shell-major.
     const int k = t / N; // shell index

@@ -56,7 +56,7 @@ void BFieldModule::execute(const RunConfig &cfg, SimState &state) {
   state.b_theta.assign(static_cast<std::size_t>(n_targets), 0.0);
   state.b_phi.assign(static_cast<std::size_t>(n_targets), 0.0);
 
-#pragma omp parallel for schedule(static) default(none)                        \
+#pragma omp parallel for schedule(guided) default(none)                        \
     shared(N, n_targets, rss, state)
   for (int t = 0; t < n_targets; ++t) {
     // Inverse of idx3(k, i, N): the flattening is shell-major.
