@@ -7,6 +7,19 @@ This file provides essential guidance for agents working with the potential_fiel
 - Executable location: `build/executables/potential_solver`
 - Requires C++17 compiler and zlib library
 
+## Tests
+- Dependency-free C++ suite under `tests/`, wired into CTest (`BUILD_TESTING`, ON by default).
+- Run everything: `ctest --test-dir build --output-on-failure`
+- One CTest entry per suite, e.g. `ctest --test-dir build -R fields -V`
+- Run a suite directly: `./build/tests/pfs_tests --suite greens`; list tests with `--list`
+- Suites: `greens`, `sphere_utils`, `io`, `grids`, `boundary`, `fields`, `output`,
+  `fieldline`, `fits`, `magnetogram`, `integration`, plus CLI smoke tests
+  (`cli_smoke`, `cli_smoke_csv`) that run the real executable end to end.
+- Tests are run with CWD = repo root (icosahedral grids and `initial_data/` are
+  found relative to it) and write only to temp dirs and `build/`.
+- The harness (`tests/test_framework.hpp`) has no `assert()`; use `PFS_CHECK*`
+  macros so checks survive the Release `-DNDEBUG` build.
+
 ## Running the Solver
 - Run from the repo root: `./build/executables/potential_solver namelists/solver/namelist_ico.txt`
   (paths in the namelists are relative to the working directory).

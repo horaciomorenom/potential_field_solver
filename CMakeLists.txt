@@ -24,5 +24,14 @@ set(CPU_ARCH "" CACHE STRING "Target CPU microarchitecture for -march (empty = g
 # Generate config header (version info available in source)
 configure_file(config.h.in config.h)
 
+# CTest wiring. Defines the standard BUILD_TESTING option (ON by default) and
+# calls enable_testing(); tests/ registers one CTest entry per suite.
+#   ctest --test-dir build --output-on-failure
+include(CTest)
+
 add_subdirectory(src)
 add_subdirectory(executables)
+
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()
