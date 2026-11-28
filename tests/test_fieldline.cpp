@@ -296,6 +296,20 @@ PFS_TEST(fieldline, error_paths) {
     PFS_CHECK_THROWS_MSG(FieldlineModule().execute(c, st),
                          "fieldline_seed_mode must be");
   }
+  { // invalid source_surface_radius without radial_grid
+    SimState st;
+    run_latlon(cfg, st);
+    run_bcs(cfg, st);
+    RunConfig c = cfg;
+    c.source_surface_radius = 0.8;
+    PFS_CHECK_THROWS_MSG(FieldlineModule().execute(c, st),
+                         "source_surface_radius must be > 1");
+    c.source_surface_radius = 1.0;
+    PFS_CHECK_THROWS_MSG(FieldlineModule().execute(c, st),
+                         "source_surface_radius must be > 1");
+    c.source_surface_radius = 1.05;
+    PFS_CHECK_THROWS_MSG(FieldlineModule().execute(c, st), "too close to 1");
+  }
 }
 
 PFS_TEST(fieldline, net_monopole_warns_but_writes) {

@@ -1,5 +1,5 @@
 #include "modules/radial_grid_module.hpp"
-#include "greens.hpp"
+#include "pfss_validation.hpp"
 #include <cmath>
 #include <stdexcept>
 
@@ -57,26 +57,8 @@ void RadialGridModule::execute(const RunConfig &cfg, SimState &state) {
   // Source surface, when one is set. The PFSS kernel is defined only inside
   // it: above R_ss the field is purely radial and psi is identically zero, so
   // a shell out there is not something the boundary integral can evaluate.
-  const double rss = cfg.source_surface_radius;
-  if (rss > 0.0) {
-    if (rss <= 1.0)
-      throw std::runtime_error(
-          "RadialGridModule: source_surface_radius must be > 1, got " +
-          std::to_string(rss));
-    if (cfg.r_max > rss)
-      throw std::runtime_error(
-          "RadialGridModule: r_max (" + std::to_string(cfg.r_max) +
-          ") exceeds source_surface_radius (" + std::to_string(rss) +
-          "). The PFSS kernel is undefined above the source surface.");
-    // Guard the correction-series cap in greens.hpp rather than silently
-    // truncating it. ss_lmax is worst at the top of the domain.
-    if (ss_lmax(rss, rss) >= SS_MAX_L)
-      throw std::runtime_error(
-          "RadialGridModule: source_surface_radius " + std::to_string(rss) +
-          " is too close to 1 -- the PFSS correction series would need more "
-          "than " + std::to_string(SS_MAX_L) +
-          " terms. Physical source surfaces are 1.5 to 3.5.");
-  }
+  validate_source_surface(cfg.source_surface_radius, cfg.r_max,
+                          "RadialGridModule");
 
   if (cfg.radial_grid_type != "uniform" && cfg.radial_grid_type != "log")
     throw std::runtime_error("RadialGridModule: unknown radial_grid_type: " +

@@ -1,6 +1,7 @@
 #include "modules/b_field_module.hpp"
 #include "field_eval.hpp"
 #include "grid3d.hpp"
+#include "pfss_validation.hpp"
 #include <cmath>
 #include <stdexcept>
 
@@ -35,6 +36,7 @@
 // ---------------------------------------------------------------------------
 void BFieldModule::execute(const RunConfig &cfg, SimState &state) {
   const double rss = cfg.source_surface_radius;
+  validate_source_surface(rss, state.radii, "b_field");
 
   const int N = state.n_surface;
   if (N <= 0)

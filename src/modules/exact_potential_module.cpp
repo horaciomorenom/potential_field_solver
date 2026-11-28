@@ -1,6 +1,7 @@
 #include "modules/exact_potential_module.hpp"
 #include "greens.hpp"
 #include "grid3d.hpp"
+#include "pfss_validation.hpp"
 #include <cmath>
 #include <stdexcept>
 
@@ -138,6 +139,7 @@ void ExactPotentialModule::execute(const RunConfig &cfg, SimState &state) {
       static_cast<std::size_t>(state.n_radial) * state.n_surface, 0.0);
 
   const double rss = cfg.source_surface_radius;
+  validate_source_surface(rss, state.radii, "exact_potential");
 
   if (bc == "dipole")
     exact_dipole(state, rss);

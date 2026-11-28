@@ -1,5 +1,6 @@
 #include "modules/fieldline_module.hpp"
 #include "field_eval.hpp"
+#include "pfss_validation.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -296,6 +297,7 @@ void FieldlineModule::execute(const RunConfig &cfg, SimState &state) {
   const double b_floor = 1e-14 * bmax;
 
   const double rss = cfg.source_surface_radius;
+  validate_source_surface(rss, 1.0, "fieldline_trace");
 
   // With a source surface the escape radius defaults to R_ss: above it the
   // field is purely radial by construction, so a line that reaches R_ss is

@@ -1,6 +1,7 @@
 #include "modules/exact_tangential_field_module.hpp"
 #include "greens.hpp"
 #include "grid3d.hpp"
+#include "pfss_validation.hpp"
 #include <cmath>
 #include <stdexcept>
 
@@ -218,6 +219,7 @@ void ExactTangentialFieldModule::execute(const RunConfig &cfg,
   const std::string &bc = cfg.boundary_conds;
 
   const double rss = cfg.source_surface_radius;
+  validate_source_surface(rss, state.radii, "exact_tangential_field");
 
   if (bc == "dipole")
     exact_dipole(state, rss);

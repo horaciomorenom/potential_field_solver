@@ -1,6 +1,7 @@
 #include "modules/potential_module.hpp"
 #include "greens.hpp"
 #include "grid3d.hpp"
+#include "pfss_validation.hpp"
 #include <cmath>
 
 // The Green's function kernel and its derivation live in greens.hpp, shared
@@ -85,6 +86,7 @@
 // ---------------------------------------------------------------------------
 void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
   const double rss = cfg.source_surface_radius;
+  validate_source_surface(rss, state.radii, "PotentialModule");
 
   const int N = state.point_count;
   const int n_radial = state.n_radial;

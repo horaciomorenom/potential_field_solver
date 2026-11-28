@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 using namespace pfstest;
@@ -370,4 +371,61 @@ PFS_TEST(fields, exact_b_shifted_with_source_surface_throws) {
   SimState st;
   run_latlon(cfg, st);
   PFS_CHECK_THROWS_MSG(run_exact_b(cfg, st), "no closed-form solution");
+}
+
+PFS_TEST(fields, invalid_source_surface_throws_without_radial_grid) {
+  auto make_surface = []() {
+    RunConfig cfg = base_cfg();
+    cfg.boundary_conds = "dipole";
+    SimState st;
+    run_latlon(cfg, st);
+    run_bcs(cfg, st);
+    return st;
+  };
+
+  // rss <= 1 (and NaN) must be rejected even when radial_grid is not run.
+  for (double bad_rss : {0.5, 1.0, std::numeric_limits<double>::quiet_NaN()}) {
+    RunConfig cfg = base_cfg();
+    cfg.boundary_conds = "dipole";
+    cfg.source_surface_radius = bad_rss;
+    SimState st = make_surface();
+    PFS_CHECK_THROWS_MSG(run_potential(cfg, st),
+                         "source_surface_radius must be > 1");
+    PFS_CHECK_THROWS_MSG(run_bfield(cfg, st),
+                         "source_surface_radius must be > 1");
+    PFS_CHECK_THROWS_MSG(run_exact_potential(cfg, st),
+                         "source_surface_radius must be > 1");
+    PFS_CHECK_THROWS_MSG(run_exact_b(cfg, st),
+                         "source_surface_radius must be > 1");
+  }
+
+  // rss too close to 1 (exceeding SS_MAX_L cap) must also throw.
+  {
+    RunConfig cfg = base_cfg();
+    cfg.boundary_conds = "dipole";
+    cfg.source_surface_radius = 1.05;
+    SimState st = make_surface();
+    PFS_CHECK_THROWS_MSG(run_potential(cfg, st), "too close to 1");
+    PFS_CHECK_THROWS_MSG(run_bfield(cfg, st), "too close to 1");
+    PFS_CHECK_THROWS_MSG(run_exact_potential(cfg, st), "too close to 1");
+    PFS_CHECK_THROWS_MSG(run_exact_b(cfg, st), "too close to 1");
+  }
+
+  // Shells above R_ss (e.g. state.radii populated with r > rss) must throw.
+  {
+    RunConfig cfg = base_cfg();
+    cfg.boundary_conds = "dipole";
+    cfg.source_surface_radius = 2.0;
+    SimState st = make_surface();
+    st.radii = {1.0, 2.5};
+    st.n_radial = 2;
+    PFS_CHECK_THROWS_MSG(run_potential(cfg, st),
+                         "exceeds source_surface_radius");
+    PFS_CHECK_THROWS_MSG(run_bfield(cfg, st),
+                         "exceeds source_surface_radius");
+    PFS_CHECK_THROWS_MSG(run_exact_potential(cfg, st),
+                         "exceeds source_surface_radius");
+    PFS_CHECK_THROWS_MSG(run_exact_b(cfg, st),
+                         "exceeds source_surface_radius");
+  }
 }
