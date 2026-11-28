@@ -79,7 +79,7 @@ void fill_scaled(SimState &state, int l, double rss, F surface_value) {
     }
     for (int i = 0; i < N; ++i) {
       const Bsurf b = surface_value(i);
-      const int t = idx3(k, i, N);
+      const std::size_t t = idx3(k, i, N);
       state.b_r[t] = f_r * b.br;
       state.b_theta[t] = f_tan * b.bt;
       state.b_phi[t] = f_tan * b.bp;
@@ -195,7 +195,7 @@ void exact_shifted_dipole(SimState &state) {
         return 3.0 * pz * dot / D5 - e[2] / D3;
       };
 
-      const int t = idx3(k, i, N);
+      const std::size_t t = idx3(k, i, N);
       state.b_r[t] = comp(er);
       state.b_theta[t] = comp(et);
       state.b_phi[t] = comp(ep);

@@ -50,18 +50,19 @@ void BFieldModule::execute(const RunConfig &cfg, SimState &state) {
                              "boundary_conds or magnetogram before b_field.");
 
   const int n_radial = state.n_radial;
-  const int n_targets = n_radial * N;
+  const std::size_t n_targets =
+      static_cast<std::size_t>(n_radial) * static_cast<std::size_t>(N);
 
-  state.b_r.assign(static_cast<std::size_t>(n_targets), 0.0);
-  state.b_theta.assign(static_cast<std::size_t>(n_targets), 0.0);
-  state.b_phi.assign(static_cast<std::size_t>(n_targets), 0.0);
+  state.b_r.assign(n_targets, 0.0);
+  state.b_theta.assign(n_targets, 0.0);
+  state.b_phi.assign(n_targets, 0.0);
 
 #pragma omp parallel for schedule(guided) default(none)                        \
     shared(N, n_targets, rss, state)
-  for (int t = 0; t < n_targets; ++t) {
+  for (std::size_t t = 0; t < n_targets; ++t) {
     // Inverse of idx3(k, i, N): the flattening is shell-major.
-    const int k = t / N; // shell index
-    const int i = t % N; // surface point index
+    const int k = static_cast<int>(t / static_cast<std::size_t>(N)); // shell index
+    const int i = static_cast<int>(t % static_cast<std::size_t>(N)); // surface point index
 
     // state.x/y/z are unit DIRECTIONS; the physical target is r_k times that.
     const double ux = state.x[i], uy = state.y[i], uz = state.z[i];

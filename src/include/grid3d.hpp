@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 
 // ---------------------------------------------------------------------------
 // 3-D (radial x surface) field indexing.
@@ -28,4 +29,7 @@
 // LayoutLeft on GPU) and iterated with MDRangePolicy<Rank<2>>. That is only
 // valid if no call site assumes which index is contiguous -- hence the helper.
 // ---------------------------------------------------------------------------
-inline int idx3(int k, int i, int n_surface) { return k * n_surface + i; }
+inline std::size_t idx3(int k, int i, int n_surface) {
+  return static_cast<std::size_t>(k) * static_cast<std::size_t>(n_surface) +
+         static_cast<std::size_t>(i);
+}

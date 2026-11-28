@@ -90,14 +90,15 @@ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
 
   const int N = state.point_count;
   const int n_radial = state.n_radial;
-  const int n_targets = n_radial * N;
+  const std::size_t n_targets =
+      static_cast<std::size_t>(n_radial) * static_cast<std::size_t>(N);
   const double inv4pi = 1.0 / (4.0 * M_PI);
 
   // Mean surface point spacing: 4*pi/N of area per point. Sets the width of
   // the near-field band in which singularity subtraction is applied.
   const double h = std::sqrt(4.0 * M_PI / N);
 
-  state.potential.assign(static_cast<std::size_t>(n_targets), 0.0);
+  state.potential.assign(n_targets, 0.0);
 
   // One correction workspace per thread, reused across targets rather than
   // rebuilt on the stack each iteration (it is a few KB).
@@ -107,10 +108,10 @@ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
     SourceSurface ss;
 
 #pragma omp for schedule(guided)
-  for (int t = 0; t < n_targets; ++t) {
+  for (std::size_t t = 0; t < n_targets; ++t) {
     // Inverse of idx3(k, i, N): the flattening is shell-major.
-    const int k = t / N; // shell index
-    const int i = t % N; // surface point index
+    const int k = static_cast<int>(t / static_cast<std::size_t>(N)); // shell index
+    const int i = static_cast<int>(t % static_cast<std::size_t>(N)); // surface point index
 
     const double rk = state.radii[k];
     const bool subtract = use_subtraction(rk, h);

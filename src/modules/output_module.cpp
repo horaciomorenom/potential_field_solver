@@ -47,7 +47,7 @@ static void write_shell(const std::string &path, const SimState &state, int k) {
 
   f << "x,y,z,area,potential,grad_r,grad_phi,grad_theta\n";
   for (int i = 0; i < N; ++i) {
-    const int t = idx3(k, i, N);
+    const std::size_t t = idx3(k, i, N);
     f << r * state.x[i] << "," << r * state.y[i] << ","
       << (state.z.empty() ? 0.0 : r * state.z[i]) << ","
       << (state.areas.empty() ? 0.0 : r2 * state.areas[i]) << ","
