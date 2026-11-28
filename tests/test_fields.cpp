@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 #include "test_framework.hpp"
 #include "test_helpers.hpp"
+#include "field_eval.hpp"
 #include "greens.hpp"
 #include "grid3d.hpp"
 
@@ -427,5 +428,45 @@ PFS_TEST(fields, invalid_source_surface_throws_without_radial_grid) {
                          "exceeds source_surface_radius");
     PFS_CHECK_THROWS_MSG(run_exact_b(cfg, st),
                          "exceeds source_surface_radius");
+  }
+}
+
+PFS_TEST(fields, eval_b_no_cancellation_near_surface_source) {
+  // Evaluating B directly above a surface source at r = 1 + eps (eps << h)
+  // used to add the O(1/eps^2) nearest-source kernel term to the running sums
+  // and subtract it back out, wiping out the tangential component completely
+  // for eps <= 1e-9. Holding back the i* candidate preserves continuity down
+  // to r = 1.
+  RunConfig cfg = base_cfg();
+  cfg.boundary_conds = "dipole";
+  SimState st;
+  run_latlon(cfg, st);
+  run_bcs(cfg, st);
+
+  // Pick a mid-latitude vertex where both B_r and B_theta are O(1).
+  const int i = st.n_surface / 3;
+  const double ux = st.x[i], uy = st.y[i], uz = st.z[i];
+
+  for (double rss : {0.0, 2.5}) {
+    double bx0, by0, bz0;
+    eval_B(st, rss, ux, uy, uz, bx0, by0, bz0);
+    const double br0 = bx0 * ux + by0 * uy + bz0 * uz;
+    const double btan0 = std::sqrt((bx0 - br0 * ux) * (bx0 - br0 * ux) +
+                                   (by0 - br0 * uy) * (by0 - br0 * uy) +
+                                   (bz0 - br0 * uz) * (bz0 - br0 * uz));
+    PFS_REQUIRE(btan0 > 0.2);
+
+    for (double eps : {1e-9, 1e-11, 1e-14}) {
+      const double r = 1.0 + eps;
+      double bx, by, bz;
+      eval_B(st, rss, r * ux, r * uy, r * uz, bx, by, bz);
+      PFS_CHECK(std::isfinite(bx) && std::isfinite(by) && std::isfinite(bz));
+      const double diff = std::sqrt((bx - bx0) * (bx - bx0) +
+                                    (by - by0) * (by - by0) +
+                                    (bz - bz0) * (bz - bz0));
+      PFS_CHECK_MSG(diff < 1e-6,
+                    "rss=" << rss << " eps=" << eps
+                           << " |B(1+eps) - B(1)| = " << diff);
+    }
   }
 }

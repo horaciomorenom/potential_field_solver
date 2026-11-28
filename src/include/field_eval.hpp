@@ -23,9 +23,13 @@
 //
 //   sum_{j != i*} (g_j - g_i*) gradG_j A_j  +  g_i* * moment
 //
-// Off the surface the j = i* term of the subtracted sum is identically zero, so
-// removing the accumulated i* contribution afterwards cancels it exactly in
-// floating point.
+// Off the surface the j = i* term of the subtracted sum is identically zero.
+// Rather than adding i* into the running sums and subtracting it back out at
+// the end (which suffers catastrophic cancellation whenever the target is very
+// close to a surface source, since |grad_t G_{i*}| ~ 2/(r-1)^2), the current
+// nearest-source candidate is held back and flushed into the sums only if a
+// strictly closer source is encountered later in the loop. That way the final
+// i* term never enters the accumulators at all, with zero extra passes.
 //
 // ON THE SURFACE (r_t = 1). Three things make the same formula the correct
 // exterior boundary value of B rather than a special case:
@@ -118,25 +122,35 @@ inline void eval_B(const SimState &state, double rss, double xt, double yt,
   SourceSurface ss;
   ss_init(ss, rss, rt);
 
-  double sx = 0, sy = 0, sz = 0; // sum_j g_j gradG_j A_j
-  double kx = 0, ky = 0, kz = 0; // sum_j gradG_j A_j (near band only)
+  double sx = 0, sy = 0, sz = 0; // sum_{j != i*} g_j gradG_j A_j
+  double kx = 0, ky = 0, kz = 0; // sum_{j != i*} gradG_j A_j
   int istar = -1;
+  bool has_star_term = false;
   double R2min = std::numeric_limits<double>::infinity();
-  double ax_star = 0, ay_star = 0, az_star = 0; // gradG_{i*} A_{i*}
+  double ax_star = 0, ay_star = 0, az_star = 0; // held-back gradG_{i*} A_{i*}
 
   for (int j = 0; j < N; ++j) {
+    const double dx = xt - state.x[j];
+    const double dy = yt - state.y[j];
+    const double dz = zt - state.z[j];
+    const double R2 = dx * dx + dy * dy + dz * dz;
+
     // Coincident source (surface targets only): grad_t G is singular there and
-    // the term's true subtracted value is zero. Anchor on it with a zero
-    // contribution, so the correction below adds g_i * moment and removes
-    // nothing. Tested on the coordinates rather than on R, which is exactly
-    // equivalent (R == 0 iff all three differences vanish) but keeps the
-    // difference vector out of this branch.
-    if (state.x[j] == xt && state.y[j] == yt && state.z[j] == zt) {
-      if (subtract) {
-        R2min = 0.0;
-        istar = j;
-        ax_star = ay_star = az_star = 0.0;
+    // the term's true subtracted value is zero. Flush any previously held-back
+    // candidate, then anchor on j without evaluating grad_t G.
+    if (R2 == 0.0) {
+      if (has_star_term) {
+        const double gp = state.grad_r[istar];
+        sx += gp * ax_star;
+        sy += gp * ay_star;
+        sz += gp * az_star;
+        kx += ax_star;
+        ky += ay_star;
+        kz += az_star;
       }
+      R2min = 0.0;
+      istar = j;
+      has_star_term = false;
       continue;
     }
 
@@ -144,40 +158,47 @@ inline void eval_B(const SimState &state, double rss, double xt, double yt,
     green_function_gradient(state.x[j], state.y[j], state.z[j], xt, yt, zt, ss,
                             gx, gy, gz);
     const double A = state.areas[j];
-    sx += state.grad_r[j] * gx * A;
-    sy += state.grad_r[j] * gy * A;
-    sz += state.grad_r[j] * gz * A;
+    const double ax = gx * A;
+    const double ay = gy * A;
+    const double az = gz * A;
 
-    if (subtract) {
-      kx += gx * A;
-      ky += gy * A;
-      kz += gz * A;
-      const double dx = xt - state.x[j];
-      const double dy = yt - state.y[j];
-      const double dz = zt - state.z[j];
-      const double R2 = dx * dx + dy * dy + dz * dz;
-      if (R2 < R2min) {
-        R2min = R2;
-        istar = j;
-        ax_star = gx * A;
-        ay_star = gy * A;
-        az_star = gz * A;
+    if (subtract && R2 < R2min) {
+      // Flush the previous nearest candidate now that j is closer; hold j back
+      // so the final i* term never pollutes the running sums.
+      if (has_star_term) {
+        const double gp = state.grad_r[istar];
+        sx += gp * ax_star;
+        sy += gp * ay_star;
+        sz += gp * az_star;
+        kx += ax_star;
+        ky += ay_star;
+        kz += az_star;
+      }
+      R2min = R2;
+      istar = j;
+      ax_star = ax;
+      ay_star = ay;
+      az_star = az;
+      has_star_term = true;
+    } else {
+      const double g = state.grad_r[j];
+      sx += g * ax;
+      sy += g * ay;
+      sz += g * az;
+      if (subtract) {
+        kx += ax;
+        ky += ay;
+        kz += az;
       }
     }
   }
 
   if (subtract && istar >= 0) {
     const double g0 = state.grad_r[istar];
-    // Remove i* from both sums (exact cancellation of the near-singular term),
-    // then add the locally constant density evaluated with the exact moment.
-    sx -= g0 * ax_star;
-    sy -= g0 * ay_star;
-    sz -= g0 * az_star;
-    kx -= ax_star;
-    ky -= ay_star;
-    kz -= az_star;
-    // Unchanged by a source surface: the PFSS multiplier only adds the
-    // constant -1/R_ss at l = 0, which differentiates away. See greens.hpp.
+    // i* was never added to sx/kx, so add only the locally constant density
+    // evaluated with the exact moment. Unchanged by a source surface: the PFSS
+    // multiplier only adds the constant -1/R_ss at l = 0, which differentiates
+    // away. See greens.hpp.
     const double m = -4.0 * M_PI / (rt * rt * rt);
     sx += g0 * (m * xt - kx);
     sy += g0 * (m * yt - ky);
