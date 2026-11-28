@@ -323,3 +323,69 @@ PFS_TEST(fieldline, net_monopole_warns_but_writes) {
   PFS_CHECK_NOTHROW(FieldlineModule().execute(cfg, st));
   PFS_CHECK(std::ifstream(cfg.fieldline_output_file).good());
 }
+
+PFS_TEST(fieldline, zero_field_stops_as_null_without_nans) {
+  pfstest::TempDir tmp;
+  RunConfig cfg = fieldline_cfg(tmp);
+  cfg.fieldline_n_theta = 2;
+  cfg.fieldline_n_phi = 2;
+  cfg.fieldline_max_steps = 100;
+  SimState st;
+  run_latlon(cfg, st);
+  std::fill(st.grad_r.begin(), st.grad_r.end(), 0.0);
+
+  PFS_CHECK_NOTHROW(FieldlineModule().execute(cfg, st));
+
+  const std::vector<LineInfo> lines =
+      read_manifest(tmp.path("lines_lines.txt"));
+  PFS_REQUIRE(lines.size() == 4);
+  for (const LineInfo &li : lines) {
+    PFS_CHECK_MSG(li.status == "null",
+                  "expected null status for zero field, got " << li.status);
+    PFS_CHECK_MSG(li.n_points == 1,
+                  "expected immediate stop at seed (1 point), got "
+                      << li.n_points);
+  }
+
+  const pfstest::CsvTable t = read_csv(cfg.fieldline_output_file);
+  PFS_REQUIRE(t.rows.size() == 4);
+  for (const auto &row : t.rows)
+    for (double v : row)
+      PFS_CHECK(std::isfinite(v));
+}
+
+PFS_TEST(fieldline, rk4_inner_overshoot_classifies_as_footpoint_not_null) {
+  // With r_end very close to 1 and a step size much larger than r_end - 1,
+  // RK4 trial stages step into r < 1 before the full step finishes. Those
+  // lines must terminate as closed footpoints on r = 1, not spurious "null".
+  pfstest::TempDir tmp;
+  RunConfig cfg = fieldline_cfg(tmp);
+  cfg.fieldline_n_theta = 2;
+  cfg.fieldline_n_phi = 2;
+  cfg.fieldline_r_seed = 1.05;
+  cfg.fieldline_r_end = 1.001;
+  cfg.fieldline_step = 0.08; // >> r_end - 1, forces RK4 substep into r < 1
+  cfg.fieldline_max_steps = 500;
+  SimState st;
+  run_latlon(cfg, st);
+  run_bcs(cfg, st);
+
+  PFS_CHECK_NOTHROW(FieldlineModule().execute(cfg, st));
+
+  const std::vector<LineInfo> lines =
+      read_manifest(tmp.path("lines_lines.txt"));
+  PFS_REQUIRE(lines.size() == 4);
+  for (const LineInfo &li : lines) {
+    PFS_CHECK_MSG(li.status == "closed",
+                  "expected closed dipole line, got " << li.status);
+  }
+
+  const pfstest::CsvTable t = read_csv(cfg.fieldline_output_file);
+  for (const auto &row : t.rows) {
+    for (double v : row)
+      PFS_CHECK(std::isfinite(v));
+    const double r = std::sqrt(row[2] * row[2] + row[3] * row[3] +
+                               row[4] * row[4]);
+    PFS_CHECK_MSG(r >= 1.0 - 1e-12, "vertex stepped inside unit sphere: r=" << r);
+  }
+}

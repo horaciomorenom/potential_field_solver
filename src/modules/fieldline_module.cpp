@@ -35,6 +35,59 @@ struct FieldLine {
 // B is evaluated by eval_B from field_eval.hpp -- the differentiated boundary
 // integral, shared with the b_field module.
 
+// Evaluate B inside the valid tracing domain [1, R_ss]. Above a PFSS source
+// surface (rss > 0 && r > rss) the field is purely radial with B ~ (R_ss/r)^2,
+// so evaluate at r = R_ss and scale rather than invoking the PFSS kernel
+// outside its domain of validity.
+void eval_B_clamped_outer(const SimState &state, double rss, double x, double y,
+                          double z, double &bx, double &by, double &bz) {
+  if (rss > 0.0) {
+    const double r = std::sqrt(x * x + y * y + z * z);
+    if (r > rss) {
+      const double scale = rss / r;
+      eval_B(state, rss, x * scale, y * scale, z * scale, bx, by, bz);
+      const double f = scale * scale;
+      bx *= f;
+      by *= f;
+      bz *= f;
+      return;
+    }
+  }
+  eval_B(state, rss, x, y, z, bx, by, bz);
+}
+
+// Project an inward step from (x, y, z) (r >= 1) along unit tangent (kx, ky, kz)
+// onto the unit sphere when an RK4 substep overshoots into r < 1, avoiding a
+// spurious null_point stop inside the source surface.
+void append_surface_hit(const SimState &state, double rss, double sign,
+                        int step, double ds, double x, double y, double z,
+                        double kx, double ky, double kz,
+                        std::vector<Vertex> &out) {
+  const double b = x * kx + y * ky + z * kz;
+  const double c = x * x + y * y + z * z - 1.0;
+  const double disc = b * b - c;
+  double t = 0.0;
+  if (disc >= 0.0) {
+    const double s = std::sqrt(disc);
+    const double t1 = -b - s;
+    const double t2 = -b + s;
+    if (t1 >= 0.0 && t1 <= ds)
+      t = t1;
+    else if (t2 >= 0.0 && t2 <= ds)
+      t = t2;
+  }
+  double hx = x + t * kx, hy = y + t * ky, hz = z + t * kz;
+  const double hr = std::sqrt(hx * hx + hy * hy + hz * hz);
+  if (hr > 0.0) {
+    hx /= hr;
+    hy /= hr;
+    hz /= hr;
+  }
+  double bx, by, bz;
+  eval_B_clamped_outer(state, rss, hx, hy, hz, bx, by, bz);
+  out.push_back({sign * ((step - 1) * ds + t), hx, hy, hz, bx, by, bz});
+}
+
 // Reason a single-direction trace stopped.
 enum class Stop { footpoint, open, truncated, null_point };
 
@@ -49,46 +102,77 @@ Stop trace_direction(const SimState &state, double rss, double sign,
 
   for (int step = 1; step <= max_steps; ++step) {
     double bx, by, bz;
-    eval_B(state, rss, x, y, z, bx, by, bz);
+    eval_B_clamped_outer(state, rss, x, y, z, bx, by, bz);
     double bm = std::sqrt(bx * bx + by * by + bz * bz);
-    if (bm < b_floor)
+    if (!(bm > b_floor))
       return Stop::null_point;
     const double k1x = sign * bx / bm, k1y = sign * by / bm,
                  k1z = sign * bz / bm;
 
-    eval_B(state, rss, x + 0.5 * ds * k1x, y + 0.5 * ds * k1y,
-           z + 0.5 * ds * k1z, bx, by, bz);
+    const double x2 = x + 0.5 * ds * k1x;
+    const double y2 = y + 0.5 * ds * k1y;
+    const double z2 = z + 0.5 * ds * k1z;
+    if (x2 * x2 + y2 * y2 + z2 * z2 < 1.0) {
+      append_surface_hit(state, rss, sign, step, ds, x, y, z, k1x, k1y, k1z,
+                         out);
+      return Stop::footpoint;
+    }
+    eval_B_clamped_outer(state, rss, x2, y2, z2, bx, by, bz);
     bm = std::sqrt(bx * bx + by * by + bz * bz);
-    if (bm < b_floor)
+    if (!(bm > b_floor))
       return Stop::null_point;
     const double k2x = sign * bx / bm, k2y = sign * by / bm,
                  k2z = sign * bz / bm;
 
-    eval_B(state, rss, x + 0.5 * ds * k2x, y + 0.5 * ds * k2y,
-           z + 0.5 * ds * k2z, bx, by, bz);
+    const double x3 = x + 0.5 * ds * k2x;
+    const double y3 = y + 0.5 * ds * k2y;
+    const double z3 = z + 0.5 * ds * k2z;
+    if (x3 * x3 + y3 * y3 + z3 * z3 < 1.0) {
+      append_surface_hit(state, rss, sign, step, ds, x, y, z, k1x, k1y, k1z,
+                         out);
+      return Stop::footpoint;
+    }
+    eval_B_clamped_outer(state, rss, x3, y3, z3, bx, by, bz);
     bm = std::sqrt(bx * bx + by * by + bz * bz);
-    if (bm < b_floor)
+    if (!(bm > b_floor))
       return Stop::null_point;
     const double k3x = sign * bx / bm, k3y = sign * by / bm,
                  k3z = sign * bz / bm;
 
-    eval_B(state, rss, x + ds * k3x, y + ds * k3y, z + ds * k3z, bx, by, bz);
+    const double x4 = x + ds * k3x;
+    const double y4 = y + ds * k3y;
+    const double z4 = z + ds * k3z;
+    if (x4 * x4 + y4 * y4 + z4 * z4 < 1.0) {
+      append_surface_hit(state, rss, sign, step, ds, x, y, z, k1x, k1y, k1z,
+                         out);
+      return Stop::footpoint;
+    }
+    eval_B_clamped_outer(state, rss, x4, y4, z4, bx, by, bz);
     bm = std::sqrt(bx * bx + by * by + bz * bz);
-    if (bm < b_floor)
+    if (!(bm > b_floor))
       return Stop::null_point;
     const double k4x = sign * bx / bm, k4y = sign * by / bm,
                  k4z = sign * bz / bm;
 
-    x += (ds / 6.0) * (k1x + 2 * k2x + 2 * k3x + k4x);
-    y += (ds / 6.0) * (k1y + 2 * k2y + 2 * k3y + k4y);
-    z += (ds / 6.0) * (k1z + 2 * k2z + 2 * k3z + k4z);
+    const double nx = x + (ds / 6.0) * (k1x + 2 * k2x + 2 * k3x + k4x);
+    const double ny = y + (ds / 6.0) * (k1y + 2 * k2y + 2 * k3y + k4y);
+    const double nz = z + (ds / 6.0) * (k1z + 2 * k2z + 2 * k3z + k4z);
+    const double r = std::sqrt(nx * nx + ny * ny + nz * nz);
+    if (r < 1.0) {
+      append_surface_hit(state, rss, sign, step, ds, x, y, z, k1x, k1y, k1z,
+                         out);
+      return Stop::footpoint;
+    }
+
+    x = nx;
+    y = ny;
+    z = nz;
 
     // Store the field at the accepted vertex (one extra evaluation per step;
     // reusing k1 of the NEXT step would save it but tangles the loop).
-    eval_B(state, rss, x, y, z, bx, by, bz);
+    eval_B_clamped_outer(state, rss, x, y, z, bx, by, bz);
     out.push_back({sign * step * ds, x, y, z, bx, by, bz});
 
-    const double r = std::sqrt(x * x + y * y + z * z);
     if (r < r_end)
       return Stop::footpoint;
     if (r > r_max)
@@ -282,7 +366,7 @@ void FieldlineModule::execute(const RunConfig &cfg, SimState &state) {
     btot += state.areas[j];
     bmax = std::max(bmax, std::abs(state.grad_r[j]));
   }
-  if (std::abs(flux / btot) > 1e-10 * bmax)
+  if (btot > 0.0 && std::abs(flux / btot) > 1e-10 * bmax)
     std::cout << "\n[fieldline_trace] warning: net monopole flux "
               << flux / btot
               << " in boundary data; consider remove_monopole true\n";
