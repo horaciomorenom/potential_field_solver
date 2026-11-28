@@ -8,6 +8,8 @@ __pycache__/
 *.csv
 data/
 .DS_Store
+*.sublime-project
+*.sublime-workspace
 
 # Generated figures and solver output. Everything under these two directories is
 # reproducible from the namelists and the plotting scripts, so none of it is
