@@ -33,6 +33,37 @@ PFS_TEST(sphere_utils, triangle_area_degenerate_is_zero) {
   const std::vector<double> a{1, 0, 0}, b{1, 0, 0}, c{0, 1, 0};
   PFS_CHECK_NEAR(sphere_tri_area(a, b, c, 1.0), 0.0, 1e-12);
   PFS_CHECK_NEAR(sphere_tri_area(a, a, a, 1.0), 0.0, 1e-12);
+
+  // Collinear vertices on the equator can make s - c slightly negative by
+  // floating-point roundoff; area must be 0, never NaN.
+  for (double th : {1e-5, 0.3, 1.0}) {
+    const std::vector<double> p1{1.0, 0.0, 0.0};
+    const std::vector<double> p2{std::cos(th), std::sin(th), 0.0};
+    const std::vector<double> p3{std::cos(2.0 * th), std::sin(2.0 * th), 0.0};
+    const double area = sphere_tri_area(p1, p2, p3, 1.0);
+    PFS_CHECK(std::isfinite(area));
+    PFS_CHECK_NEAR(area, 0.0, 1e-12);
+  }
+}
+
+PFS_TEST(sphere_utils, triangle_area_small_triangle_precision) {
+  // Right isosceles spherical triangle at the north pole with legs eps:
+  // exact excess is 2 * atan(1 / cos(eps)) - pi/2 = 0.5 * eps^2 + O(eps^4).
+  // The former acos(1 - 0.5*d^2) lost almost all precision by eps = 1e-6.
+  for (double eps : {1e-3, 1e-5, 1e-6}) {
+    const std::vector<double> p1{0.0, 0.0, 1.0};
+    const std::vector<double> p2{std::sin(eps), 0.0, std::cos(eps)};
+    const std::vector<double> p3{0.0, std::sin(eps), std::cos(eps)};
+    const double got = sphere_tri_area(p1, p2, p3, 1.0);
+    const double ref = 0.5 * eps * eps * (1.0 + eps * eps / 6.0);
+    PFS_CHECK(std::isfinite(got));
+    PFS_CHECK_CLOSE(got, ref, 1e-11);
+  }
+}
+
+PFS_TEST(sphere_utils, project_to_sphere_zero_vector_throws) {
+  std::vector<double> zero{0.0, 0.0, 0.0};
+  PFS_CHECK_THROWS_MSG(project_to_sphere(zero, 1.0), "zero-length");
 }
 
 PFS_TEST(sphere_utils, subtract_area_weighted_mean) {
