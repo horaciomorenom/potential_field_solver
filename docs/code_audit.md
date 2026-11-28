@@ -19,8 +19,13 @@ All six high-severity issues (**H1–H6**) have been fixed, regression-tested (*
 | **H4** | Zero-field `NaN` division and RK4 inner/outer boundary overshoot in `fieldline_trace` | **Fixed** | `3f66857` |
 | **H5** | Precision loss and potential `NaN` in `sphere_tri_area` + zero-norm guard | **Fixed** | `c32abd7` |
 | **H6** | Non-consistent, single-threaded brute-force `interp_conservative` remap | **Fixed** | `0edf20f` |
-| **M1–M6** | Medium-severity safety, I/O, and edge-case issues | Open | — |
-| **P1–P4** | Performance hotspots | Open | — |
+| **M1–M2, M4–M6** | Medium-severity safety, I/O, and edge-case issues | Open | — |
+| **M3** | 64-bit `std::size_t` 3-D indexing (`idx3` and target loops) | **Fixed** | `3bff37d` |
+| **P1** | Hoist target radius `rt` and `r_hat` out of inner $O(N)$ kernel loops | **Fixed** | `91abd9c` |
+| **P2** | OpenMP `schedule(guided)` for balanced 3-D PFSS shells | **Fixed** | `6b31ef8` |
+| **P3** | Reuse accepted vertex `B` as next RK4 `k1` (4 instead of 5 evals/step) | **Fixed** | `116d685` |
+| **P4** | Per-triangle heap allocations in icosahedral construction | Open | — |
+| **B3 + 3-Way Bench** | Benchmark harness fixes + `cpp_volume` (`fieldline_eval_mode interp`) | **Fixed** | `5e1131a`, `eecb686` |
 | **Build / Tests** | C++ CTest unit-test suite merged (`cb5eba2`); compiler warnings & cleanup remain open | Partial | `cb5eba2` |
 
 ---
