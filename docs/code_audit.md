@@ -1,10 +1,27 @@
 # Code Audit and Review
 
 **Repository:** `potential_field_solver`  
-**Branch / Commit:** `reclaim` (`f2fb6bb`, code pinned at `8906608`)  
+**Original Audit Baseline:** `reclaim` (`f2fb6bb`, code pinned at `8906608`)  
+**Updated On:** `main` (`0edf20f`, after branch consolidation and **H1–H6** fixes)  
 **Scope:** C++17 core (`src/`, `executables/`), CMake build configuration, convergence shell scripts, and Python plotting/testing utilities.
 
-> **Note:** On the `reclaim` branch, numerical code is intentionally frozen while mathematical derivations are reconciled against the Overleaf notes (`docs/reclaim/notes`). This document is a read-only audit; items already tracked in `docs/reclaim/notes/reclaim/issues.tex` are cross-referenced below.
+---
+
+## Resolution Status
+
+All six high-severity issues (**H1–H6**) have been fixed, regression-tested (**13/13 CTest suites passing**), and committed on `main` (along with merging `add-ctest-suite`, `benchmark`, and `reclaim` into `main`):
+
+| ID | Summary | Status | Commit |
+|---|---|---|---|
+| **H1** | PFSS default `fieldline_r_max` truncated escape at `2.5` when $R_{\text{ss}} > 2.5$ | **Fixed** | `d279e97` |
+| **H2** | `source_surface_radius` unvalidated when `radial_grid` is omitted | **Fixed** | `4c58891` |
+| **H3** | Catastrophic cancellation in `eval_B` singularity subtraction near a source | **Fixed** | `bc4d840` |
+| **H4** | Zero-field `NaN` division and RK4 inner/outer boundary overshoot in `fieldline_trace` | **Fixed** | `3f66857` |
+| **H5** | Precision loss and potential `NaN` in `sphere_tri_area` + zero-norm guard | **Fixed** | `c32abd7` |
+| **H6** | Non-consistent, single-threaded brute-force `interp_conservative` remap | **Fixed** | `0edf20f` |
+| **M1–M6** | Medium-severity safety, I/O, and edge-case issues | Open | — |
+| **P1–P4** | Performance hotspots | Open | — |
+| **Build / Tests** | C++ CTest unit-test suite merged (`cb5eba2`); compiler warnings & cleanup remain open | Partial | `cb5eba2` |
 
 ---
 
@@ -135,7 +152,7 @@ The audit identified:
 ## 4. Build, Architecture & Testing Gaps
 
 1. **No compiler warnings enabled in CMake:** `CMakeLists.txt` and `src/CMakeLists.txt` do not enable `-Wall -Wextra` (or `-Wpedantic`).
-2. **No C++ unit test suite (`CTest`):** Only Python benchmark tests exist (`tests/test_benchmark_pfss.py`). Adding focused C++ unit tests for `greens.hpp` (direct Legendre verification, finite-difference gradient check, PFSS moments), `eval_B`, `fits_utils`, and `io_utils` directly addresses `issues.tex` I1 and I4.
+2. **C++ unit test suite (`CTest`) — *Resolved in `cb5eba2`*:** The dependency-free 13-suite CTest harness from `add-ctest-suite` is now merged into `main` and expanded with regression tests for **H1–H6**.
 3. **Portability of `M_PI`:** Used across multiple `.cpp`/`.hpp` files without a portable `constexpr double` fallback (`M_PI` is a POSIX extension, not guaranteed by standard C++17 `<cmath>`).
 4. **macOS OpenMP CMake shim:** `src/CMakeLists.txt:30-38` runs `brew --prefix libomp` without checking the exit status, producing an obscure failure if Homebrew or `libomp` is absent.
 5. **Already-tracked items in `docs/reclaim/notes/reclaim/issues.tex`:**

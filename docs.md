@@ -502,8 +502,11 @@ The vector moment is untouched because the −1/R_ss offset differentiates away,
 so `eval_B` needed no change at all.
 
 Cost is O(L) extra flops per source-target pair, and grows as R_ss → 1.
-`radial_grid` rejects `R_ss` below ~1.08, where L would exceed the `SS_MAX_L`
-cap in `greens.hpp`; physical source surfaces are 1.5 to 3.5.
+All PFSS consumer modules (`radial_grid`, `potential`, `b_field`,
+`fieldline_trace`, `exact_potential`, and `exact_tangential_field`) validate
+`source_surface_radius` via `pfss_validation.hpp`, rejecting `NaN`, `R_ss ≤ 1`,
+`r_max > R_ss`, and `R_ss` below ~1.08 where L would exceed the `SS_MAX_L` cap
+in `greens.hpp`; physical source surfaces are 1.5 to 3.5.
 
 #### On the source surface
 
@@ -569,7 +572,13 @@ module. Selected by `interp_method`:
 - `bilinear` (default): bilinear interpolation in (φ, cos θ) space; periodic in
   φ, clamped in cos θ.
 - `conservative`: first-order area-weighted remap that preserves total signed
-  flux Σ(B_r·A); assigns each source pixel's flux to its nearest target vertex.
+  flux Σ(B_r·A). On separable lat-lon grids (`uniform`, `uniform_cos_theta`,
+  `gauss_legendre`, `magnetogram`), computes exact separable (φ, cos θ)
+  cell-overlap integrals in O(N_src + N_tgt) with OpenMP — eliminating empty
+  cells under refinement and preserving constant fields without cell-to-cell
+  jitter. On unstructured/icosahedral grids, uses an OpenMP-parallel 3-D
+  KD-tree with adaptive uniform-in-θ sub-cell splitting (exact telescoping
+  cos θ weights) so polar and fine vertices are never starved.
 
 Like the `magnetogram` module, it subtracts the area-weighted mean of B_r
 afterwards unless `remove_monopole false` is set.
@@ -823,7 +832,9 @@ so the only state it needs is the surface sources `x y z areas grad_r` — it
 runs directly after a grid + boundary-data module, with no `potential` solve.
 At **every** radius the same locally-constant-density singularity subtraction as
 the potential solve is applied, using the exact vector moment
-∫ ∇_t G dS = −(4π/r³) x anchored at the nearest source point. Unlike the scalar
+∫ ∇_t G dS = −(4π/r³) x anchored at the nearest source point (held back during
+the source sum rather than added and subtracted, preventing catastrophic
+cancellation when a target approaches a surface vertex). Unlike the scalar
 solve it is not restricted to a near band — that restriction made B
 discontinuous across r = 1 + h, which is exactly the default seed radius (see
 *Why the band is scalar-only*).
@@ -831,10 +842,15 @@ discontinuous across r = 1 + h, which is exactly the default seed radius (see
 Lines follow dx/ds = ±B/|B| (fixed-step RK4, arc-length parametrised), traced
 in both directions from each seed and concatenated so s = 0 at the seed. A
 direction stops at a footpoint (r < `fieldline_r_end`), on escape
-(r > `fieldline_r_max`), on the step budget, or at a null (|B| ≈ 0); the line
-status is `closed` (two footpoints), `open`, `truncated`, or `null`. Tracing
-is OpenMP-parallel over lines. Each RK4 stage is one O(N) source sum, so cost
-scales with N × steps × seeds — keep seed counts modest on magnetogram grids.
+(r > `fieldline_r_max`), on the step budget, or at a null (|B| ≤ b_floor,
+including identically zero fields); the line status is `closed` (two
+footpoints), `open`, `truncated`, or `null`. RK4 trial stages that cross into
+r < 1 project onto the unit sphere as a `footpoint` (avoiding spurious `null`
+classifications), and PFSS stages crossing r > R_ss use the exact radial
+continuation (R_ss/r)² B(R_ss r̂) rather than evaluating the kernel outside its
+domain. Tracing is OpenMP-parallel over lines. Each RK4 stage is one O(N) source
+sum, so cost scales with N × steps × seeds — keep seed counts modest on
+magnetogram grids.
 
 Output is its own CSV (`fieldline_output_file`) with one row per polyline
 vertex,
@@ -987,6 +1003,9 @@ cmake --build build
 │   ├── include/                     # all headers
 │   │   ├── structs.hpp              # RunConfig, SimState
 │   │   ├── greens.hpp               # Green's function kernel + target gradient (header-only)
+│   │   ├── field_eval.hpp           # direct B = -grad(psi) evaluator with subtraction
+│   │   ├── pfss_validation.hpp      # host-only source_surface_radius validation
+│   │   ├── grid3d.hpp               # shell-major 3-D indexing helper (idx3)
 │   │   ├── io_utils.hpp             # namelist parser interface
 │   │   ├── sphere_utils.hpp         # project_to_sphere, sphere_tri_area
 │   │   ├── fits_utils.hpp           # gzipped-FITS reader (FitsImage, read_fits_gz)
