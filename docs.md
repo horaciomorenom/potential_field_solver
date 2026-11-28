@@ -54,6 +54,16 @@ repo — pass one of the provided namelists explicitly. They live under
 Solver output CSVs are written under `outputs/<category>/` (gitignored; created
 automatically).
 
+### PFSS tracing benchmark
+
+[`benchmark_pfss.py`](benchmark_pfss.py) compares the direct boundary-integral
+tracer with pfsspy and the Fortran streamtracer backend, using identical prepared
+GONG/HMI maps and ordered seed prefixes. Its `prepare`, `run`, and `report`
+subcommands produce resolution-scaling and cumulative solve-once timing studies.
+The direct tracer requires no separate potential solve. See
+[`benchmarks/README.md`](benchmarks/README.md) for the isolated environment,
+HMI acquisition, memory limits, run/resume commands, and validation protocol.
+
 ---
 
 ## Configuration — namelist

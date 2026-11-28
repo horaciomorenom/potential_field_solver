@@ -33,7 +33,13 @@ struct RunConfig {
   // Field-line tracing (fieldline_trace module). Lengths marked "0 = auto"
   // are derived at run time from the mean surface spacing h = sqrt(4*pi/N):
   // r_seed -> 1 + h, step -> 0.25*h, r_end -> 1 + 0.5*h.
-  std::string fieldline_seed_mode = "grid"; // grid | flux
+  std::string fieldline_seed_mode = "grid"; // grid | flux | file
+  std::string fieldline_seed_file; // ordered CSV x,y,z in solar radii
+  int fieldline_batch_size = 0; // 0 = all seeds in one OpenMP loop
+  bool fieldline_write_output = true;
+  std::string fieldline_metrics_file; // append-only JSONL, optional
+  std::string fieldline_diagnostics_file; // per-seed termination CSV, optional
+  std::string fieldline_representative_file; // first 24 traces, optional
   int fieldline_n_theta = 8;    // grid mode: seed rows in colatitude
   int fieldline_n_phi = 16;     // grid mode: seed columns in longitude
   int fieldline_n_seeds = 128;  // flux mode: strongest-|B_r| surface points

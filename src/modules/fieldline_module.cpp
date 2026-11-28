@@ -3,12 +3,15 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
+#include <sstream>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 #include <numeric>
+#include <omp.h>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -24,6 +27,7 @@ struct Vertex {
 struct FieldLine {
   std::vector<Vertex> vertices;
   std::array<double, 3> seed;
+  std::string backward, forward;
   std::string status; // closed | open | truncated | null
 };
 
@@ -107,6 +111,35 @@ std::vector<std::array<double, 3>> make_seeds(const RunConfig &cfg,
                                               double r_seed) {
   std::vector<std::array<double, 3>> seeds;
 
+  if (cfg.fieldline_seed_mode == "file") {
+    std::ifstream f(cfg.fieldline_seed_file);
+    if (!f) throw std::runtime_error("Cannot open seed CSV: " + cfg.fieldline_seed_file);
+    std::string row;
+    std::size_t number = 0;
+    while (std::getline(f, row)) {
+      ++number;
+      if (number == 1 && row == "x,y,z") continue;
+      if (row.empty()) continue;
+      std::replace(row.begin(), row.end(), ',', ' ');
+      std::istringstream in(row);
+      std::array<double, 3> seed;
+      std::string extra;
+      if (!(in >> seed[0] >> seed[1] >> seed[2]) || (in >> extra))
+        throw std::runtime_error("Invalid seed CSV row " + std::to_string(number));
+      double r2 = 0;
+      for (double x : seed) {
+        if (!std::isfinite(x)) throw std::runtime_error("Nonfinite seed");
+        r2 += x*x;
+      }
+      if (r2 <= 1.0 || (cfg.source_surface_radius > 0 &&
+          r2 >= cfg.source_surface_radius*cfg.source_surface_radius))
+        throw std::runtime_error("Seed outside tracing domain");
+      seeds.push_back(seed);
+    }
+    if (seeds.empty()) throw std::runtime_error("Empty seed CSV");
+    return seeds;
+  }
+
   if (cfg.fieldline_seed_mode == "grid") {
     // Cell-centred in colatitude so no seed sits exactly on a pole.
     for (int i = 0; i < cfg.fieldline_n_theta; ++i) {
@@ -138,40 +171,40 @@ std::vector<std::array<double, 3>> make_seeds(const RunConfig &cfg,
     return seeds;
   }
 
-  throw std::runtime_error("fieldline_seed_mode must be grid or flux, got: " +
+  throw std::runtime_error("fieldline_seed_mode must be grid, flux or file, got: " +
                            cfg.fieldline_seed_mode);
 }
 
 void write_lines(const std::string &path,
-                 const std::vector<FieldLine> &lines) {
+                 const std::vector<FieldLine> &lines, std::size_t offset = 0) {
   const std::filesystem::path out(path);
   const auto parent = out.parent_path();
   if (!parent.empty())
     std::filesystem::create_directories(parent);
 
-  std::ofstream f(path);
+  std::ofstream f(path, offset == 0 ? std::ios::out : std::ios::app);
   if (!f.is_open())
     throw std::runtime_error("Cannot open fieldline output file: " + path);
   f << std::scientific
     << std::setprecision(std::numeric_limits<double>::max_digits10);
-  f << "line_id,s,x,y,z,bx,by,bz\n";
+  if (offset == 0) f << "line_id,s,x,y,z,bx,by,bz\n";
   for (std::size_t id = 0; id < lines.size(); ++id)
     for (const Vertex &v : lines[id].vertices)
-      f << id << "," << v.s << "," << v.x << "," << v.y << "," << v.z << ","
+      f << id + offset << "," << v.s << "," << v.x << "," << v.y << "," << v.z << ","
         << v.bx << "," << v.by << "," << v.bz << "\n";
 
   // Per-line manifest, mirroring the _shells.txt pattern of output_module.
   const std::string manifest_path =
       (parent / out.stem()).string() + "_lines.txt";
-  std::ofstream m(manifest_path);
+  std::ofstream m(manifest_path, offset == 0 ? std::ios::out : std::ios::app);
   if (!m.is_open())
     throw std::runtime_error("Cannot open fieldline manifest: " +
                              manifest_path);
-  m << "# line_id  status  n_points  seed_x  seed_y  seed_z\n"
-    << std::scientific
+  if (offset == 0) m << "# line_id  status  n_points  seed_x  seed_y  seed_z\n";
+  m << std::scientific
     << std::setprecision(std::numeric_limits<double>::max_digits10);
   for (std::size_t id = 0; id < lines.size(); ++id)
-    m << id << " " << lines[id].status << " " << lines[id].vertices.size()
+    m << id + offset << " " << lines[id].status << " " << lines[id].vertices.size()
       << " " << lines[id].seed[0] << " " << lines[id].seed[1] << " "
       << lines[id].seed[2] << "\n";
 
@@ -179,9 +212,55 @@ void write_lines(const std::string &path,
             << " (manifest: " << manifest_path << ")\n";
 }
 
+
+const char *stop_name(Stop s) {
+  switch (s) {
+  case Stop::footpoint: return "footpoint";
+  case Stop::open: return "open";
+  case Stop::truncated: return "truncated";
+  case Stop::null_point: return "null";
+  }
+  return "unknown";
+}
+
+FieldLine trace_one(const SimState &state, const RunConfig &cfg, double rss,
+                    const std::array<double, 3> &seed, double ds, double r_end,
+                    double r_escape, double b_floor) {
+    FieldLine line;
+    line.seed = seed;
+    // Backward half (against B), reversed so s increases along the line,
+    // then the seed vertex at s = 0, then the forward half.
+    std::vector<Vertex> back;
+    const Stop sb = trace_direction(state, rss, -1.0, seed, ds, r_end,
+                                    r_escape, cfg.fieldline_max_steps, b_floor,
+                                    back);
+    std::reverse(back.begin(), back.end());
+    line.vertices = std::move(back);
+
+    double bx, by, bz;
+    eval_B(state, rss, seed[0], seed[1], seed[2], bx, by, bz);
+    line.vertices.push_back(
+        {0.0, seed[0], seed[1], seed[2], bx, by, bz});
+
+    const Stop sf = trace_direction(state, rss, 1.0, seed, ds, r_end,
+                                    r_escape, cfg.fieldline_max_steps, b_floor,
+                                    line.vertices);
+
+    line.status = classify(sb, sf);
+    line.backward = stop_name(sb);
+    line.forward = stop_name(sf);
+    return line;
+}
+
+using Clock = std::chrono::steady_clock;
+double seconds(Clock::time_point start) {
+  return std::chrono::duration<double>(Clock::now()-start).count();
+}
+
 } // namespace
 
 void FieldlineModule::execute(const RunConfig &cfg, SimState &state) {
+  const auto prep_start = Clock::now();
   const int N = state.n_surface;
   if (N == 0)
     throw std::runtime_error(
@@ -227,35 +306,75 @@ void FieldlineModule::execute(const RunConfig &cfg, SimState &state) {
   if (rss > 0.0)
     r_escape = (r_escape > 0.0 && r_escape < rss) ? r_escape : rss;
 
+
+  if (cfg.fieldline_batch_size < 0) throw std::runtime_error("Negative batch size");
+  const double preparation = seconds(prep_start);
+  const auto seed_start = Clock::now();
   const auto seeds = make_seeds(cfg, state, r_seed);
-  std::vector<FieldLine> lines(seeds.size());
-
-#pragma omp parallel for schedule(dynamic) default(none)                       \
-    shared(seeds, lines, state, cfg, rss, ds, r_end, r_escape, b_floor)
-  for (std::size_t i = 0; i < seeds.size(); ++i) {
-    FieldLine &line = lines[i];
-    line.seed = seeds[i];
-
-    // Backward half (against B), reversed so s increases along the line,
-    // then the seed vertex at s = 0, then the forward half.
-    std::vector<Vertex> back;
-    const Stop sb = trace_direction(state, rss, -1.0, seeds[i], ds, r_end,
-                                    r_escape, cfg.fieldline_max_steps, b_floor,
-                                    back);
-    std::reverse(back.begin(), back.end());
-    line.vertices = std::move(back);
-
-    double bx, by, bz;
-    eval_B(state, rss, seeds[i][0], seeds[i][1], seeds[i][2], bx, by, bz);
-    line.vertices.push_back(
-        {0.0, seeds[i][0], seeds[i][1], seeds[i][2], bx, by, bz});
-
-    const Stop sf = trace_direction(state, rss, 1.0, seeds[i], ds, r_end,
-                                    r_escape, cfg.fieldline_max_steps, b_floor,
-                                    line.vertices);
-
-    line.status = classify(sb, sf);
+  const double seed_setup = seconds(seed_start);
+  const std::size_t batch = cfg.fieldline_batch_size > 0 ?
+      static_cast<std::size_t>(cfg.fieldline_batch_size) : seeds.size();
+  std::ofstream metrics, diagnostics;
+  if (!cfg.fieldline_metrics_file.empty()) {
+    metrics.open(cfg.fieldline_metrics_file, std::ios::app);
+    if (!metrics) throw std::runtime_error("Cannot open tracer metrics");
+    metrics << std::setprecision(17);
   }
-
-  write_lines(cfg.fieldline_output_file, lines);
+  if (!cfg.fieldline_diagnostics_file.empty()) {
+    diagnostics.open(cfg.fieldline_diagnostics_file);
+    if (!diagnostics) throw std::runtime_error("Cannot open tracer diagnostics");
+    diagnostics << "seed_id,status,backward,forward,n_points,finite,x0,y0,z0,x1,y1,z1\n"
+                << std::setprecision(17);
+  }
+  double integration = 0, conversion = 0, serialization = 0;
+  std::vector<FieldLine> representative;
+  for (std::size_t begin = 0; begin < seeds.size(); begin += batch) {
+    const std::size_t end = std::min(begin + batch, seeds.size());
+    std::vector<FieldLine> lines(end-begin);
+    const auto integration_start = Clock::now();
+#pragma omp parallel for schedule(dynamic) default(none)                       \
+    shared(seeds, lines, state, cfg, rss, ds, r_end, r_escape, b_floor, begin, end)
+    for (std::size_t i = begin; i < end; ++i)
+      lines[i-begin] = trace_one(state, cfg, rss, seeds[i], ds, r_end,
+                                 r_escape, b_floor);
+    const double batch_integration = seconds(integration_start);
+    integration += batch_integration;
+    const auto conversion_start = Clock::now();
+    struct Diagnostic { bool finite; };
+    std::vector<Diagnostic> checks(lines.size());
+    for (std::size_t j = 0; j < lines.size(); ++j) {
+      bool finite = true;
+      for (const auto &v : lines[j].vertices)
+        finite = finite && std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+      checks[j] = {finite};
+    }
+    conversion += seconds(conversion_start);
+    const auto serialization_start = Clock::now();
+    if (cfg.fieldline_write_output) write_lines(cfg.fieldline_output_file, lines, begin);
+    for (std::size_t j = 0; j < lines.size(); ++j) {
+      const auto &line = lines[j];
+      if (diagnostics) {
+        const auto &v0 = line.vertices.front(), &v1 = line.vertices.back();
+        diagnostics << begin+j << ',' << line.status << ',' << line.backward << ','
+                    << line.forward << ',' << line.vertices.size() << ',' << checks[j].finite
+                    << ',' << v0.x << ',' << v0.y << ',' << v0.z
+                    << ',' << v1.x << ',' << v1.y << ',' << v1.z << '\n';
+      }
+      if (!cfg.fieldline_representative_file.empty() && begin+j < 24)
+        representative.push_back(line);
+    }
+    if (diagnostics) diagnostics.flush();
+    if (!cfg.fieldline_representative_file.empty() && begin < 24)
+      write_lines(cfg.fieldline_representative_file, representative);
+    serialization += seconds(serialization_start);
+    if (metrics) {
+      metrics << "{\"type\":\"checkpoint\",\"seeds\":" << end
+              << ",\"preparation\":" << preparation << ",\"seed_setup\":" << seed_setup
+              << ",\"integration\":" << integration << ",\"conversion\":" << conversion
+              << ",\"serialization\":" << serialization
+              << ",\"omp_max_threads\":" << omp_get_max_threads()
+              << ",\"batch_integration\":" << batch_integration << "}\n";
+      metrics.flush();
+    }
+  }
 }

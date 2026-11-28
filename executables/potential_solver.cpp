@@ -15,6 +15,8 @@
 #include "structs.hpp"
 
 #include <chrono>
+#include <fstream>
+#include <iomanip>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -66,21 +68,27 @@ int main(int argc, char *argv[]) {
   auto factory = make_factory();
 
   // Run the pipeline in the order specified by "modules" in namelist.txt
-  auto total_start = std::chrono::high_resolution_clock::now();
+  auto total_start = std::chrono::steady_clock::now();
 
   for (const auto &name : cfg.modules) {
     auto it = factory.find(name);
     if (it == factory.end())
       throw std::runtime_error("Unknown module: " + name);
     std::cout << "[" << name << "] ...";
-    auto mod_start = std::chrono::high_resolution_clock::now();
+    auto mod_start = std::chrono::steady_clock::now();
     it->second()->execute(cfg, state);
-    auto mod_end = std::chrono::high_resolution_clock::now();
+    auto mod_end = std::chrono::steady_clock::now();
     std::chrono::duration<double, std::milli> mod_ms = mod_end - mod_start;
+    if (!cfg.fieldline_metrics_file.empty()) {
+      std::ofstream metrics(cfg.fieldline_metrics_file, std::ios::app);
+      if (!metrics) throw std::runtime_error("Cannot open metrics file");
+      metrics << std::setprecision(17) << "{\"type\":\"module\",\"module\":\"" << name
+              << "\",\"seconds\":" << mod_ms.count()/1000.0 << "}\n";
+    }
     std::cout << " done in " << mod_ms.count() << " ms\n";
   }
 
-  auto total_end = std::chrono::high_resolution_clock::now();
+  auto total_end = std::chrono::steady_clock::now();
   std::chrono::duration<double, std::milli> total_ms = total_end - total_start;
   std::cout << "\nTotal pipeline time: " << total_ms.count() << " ms\n";
 
