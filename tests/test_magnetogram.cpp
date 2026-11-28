@@ -143,6 +143,106 @@ PFS_TEST(magnetogram, interp_conservative_preserves_flux) {
                 "flux not conserved: src=" << src_flux << " dst=" << dst_flux);
 }
 
+PFS_TEST(magnetogram, interp_conservative_latlon_refine_and_constant) {
+  // Synthetic coarse 8x4 constant map (B_r = 3.0) remapped onto much finer
+  // lat-lon grids (N = 162, 5x finer than source). Previously nearest-vertex
+  // binning left most cells at 0 and distorted constant fields; exact overlap
+  // preserves constants with zero holes and exact total flux.
+  pfstest::TempDir tmp;
+  pfstest::SyntheticFits s;
+  s.bitpix = -32;
+  s.naxis1 = 8;
+  s.naxis2 = 4;
+  s.values.assign(32, 3.0);
+  const std::string path = tmp.path("coarse_const.gz");
+  pfstest::write_synthetic_fits(path, s);
+  const double src_flux = 3.0 * 4.0 * M_PI;
+
+  for (const char *gtype : {"uniform_cos_theta", "gauss_legendre", "uniform"}) {
+    RunConfig cfg;
+    cfg.point_count = 162;
+    cfg.grid_type = gtype;
+    cfg.magnetogram_file = path;
+    cfg.interp_method = "conservative";
+    cfg.remove_monopole = false;
+
+    SimState st;
+    run_latlon(cfg, st);
+    PFS_CHECK_NOTHROW(MagnetogramInterpModule().execute(cfg, st));
+
+    double dst_flux = 0.0;
+    for (int i = 0; i < st.n_surface; ++i)
+      dst_flux += st.grad_r[i] * st.areas[i];
+    PFS_CHECK_CLOSE(dst_flux, src_flux, 1e-11);
+
+    // On equal-area and Gauss-Legendre grids sum(areas) == 4*pi so every cell
+    // equals 3.0 exactly; on uniform lat-lon every cell equals 3.0 * 4*pi /
+    // sum(areas) identically (zero cell-to-cell jitter, zero holes).
+    const double expected = 3.0 * (4.0 * M_PI / sum(st.areas));
+    for (int i = 0; i < st.n_surface; ++i)
+      PFS_CHECK_CLOSE(st.grad_r[i], expected, 1e-10);
+  }
+}
+
+PFS_TEST(magnetogram, interp_conservative_icosahedral_flux_and_refine) {
+  // Coarsening CR2077 onto an icosahedral grid must conserve total flux.
+  {
+    RunConfig cfg;
+    cfg.icos_levels = 3; // N = 162
+    cfg.magnetogram_file = cr2077_path();
+    cfg.interp_method = "conservative";
+    cfg.remove_monopole = false;
+
+    SimState st;
+    run_icos(cfg, st);
+    PFS_CHECK_NOTHROW(MagnetogramInterpModule().execute(cfg, st));
+
+    const FitsImage img = read_fits_gz(cfg.magnetogram_file);
+    const double A_src = (2.0 / img.Ntheta) * (2.0 * M_PI / img.Nphi);
+    const double src_flux = sum(img.pixels) * A_src;
+    double dst_flux = 0.0;
+    for (int i = 0; i < st.n_surface; ++i)
+      dst_flux += st.grad_r[i] * st.areas[i];
+    PFS_CHECK_MSG(std::fabs(dst_flux - src_flux) /
+                          std::max(1e-30, std::fabs(src_flux)) <
+                      1e-12,
+                  "icos flux not conserved: src=" << src_flux
+                                                  << " dst=" << dst_flux);
+  }
+
+  // Refining a coarse 8x4 constant map onto icosahedral level 3 (162 points)
+  // must conserve flux and leave no zero holes.
+  {
+    pfstest::TempDir tmp;
+    pfstest::SyntheticFits s;
+    s.bitpix = -32;
+    s.naxis1 = 8;
+    s.naxis2 = 4;
+    s.values.assign(32, 3.0);
+    const std::string path = tmp.path("coarse_const_ico.gz");
+    pfstest::write_synthetic_fits(path, s);
+
+    RunConfig cfg;
+    cfg.icos_levels = 3;
+    cfg.magnetogram_file = path;
+    cfg.interp_method = "conservative";
+    cfg.remove_monopole = false;
+
+    SimState st;
+    run_icos(cfg, st);
+    PFS_CHECK_NOTHROW(MagnetogramInterpModule().execute(cfg, st));
+
+    double dst_flux = 0.0;
+    for (int i = 0; i < st.n_surface; ++i) {
+      PFS_CHECK_MSG(st.grad_r[i] > 0.5,
+                    "empty/starved icosahedral cell " << i << ": "
+                                                      << st.grad_r[i]);
+      dst_flux += st.grad_r[i] * st.areas[i];
+    }
+    PFS_CHECK_CLOSE(dst_flux, 3.0 * 4.0 * M_PI, 1e-11);
+  }
+}
+
 PFS_TEST(magnetogram, interp_error_paths) {
   {
     RunConfig cfg;
