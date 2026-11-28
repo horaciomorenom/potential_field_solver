@@ -93,16 +93,16 @@ enum class Stop { footpoint, open, truncated, null_point };
 
 // Trace one direction (sign = +-1 along B) with fixed-step RK4 on
 // dx/ds = sign * B/|B|. Appends vertices AFTER the seed (the caller owns the
-// seed vertex); s starts at sign*ds. Returns the stop reason.
+// seed vertex and passes its already-evaluated field bx0/by0/bz0 so step 1 and
+// every subsequent step reuse the previous vertex's B as k1: 4 evals/step).
 Stop trace_direction(const SimState &state, double rss, double sign,
-                     const std::array<double, 3> &seed, double ds, double r_end,
-                     double r_max, int max_steps, double b_floor,
-                     std::vector<Vertex> &out) {
+                     const std::array<double, 3> &seed, double bx0, double by0,
+                     double bz0, double ds, double r_end, double r_max,
+                     int max_steps, double b_floor, std::vector<Vertex> &out) {
   double x = seed[0], y = seed[1], z = seed[2];
+  double bx = bx0, by = by0, bz = bz0;
 
   for (int step = 1; step <= max_steps; ++step) {
-    double bx, by, bz;
-    eval_B_clamped_outer(state, rss, x, y, z, bx, by, bz);
     double bm = std::sqrt(bx * bx + by * by + bz * bz);
     if (!(bm > b_floor))
       return Stop::null_point;
@@ -168,8 +168,8 @@ Stop trace_direction(const SimState &state, double rss, double sign,
     y = ny;
     z = nz;
 
-    // Store the field at the accepted vertex (one extra evaluation per step;
-    // reusing k1 of the NEXT step would save it but tangles the loop).
+    // Evaluate B at the accepted vertex once; stored in out and reused as k1
+    // of the next step.
     eval_B_clamped_outer(state, rss, x, y, z, bx, by, bz);
     out.push_back({sign * step * ds, x, y, z, bx, by, bz});
 
@@ -313,23 +313,27 @@ FieldLine trace_one(const SimState &state, const RunConfig &cfg, double rss,
                     double r_escape, double b_floor) {
     FieldLine line;
     line.seed = seed;
+
+    // Evaluate B at the seed once; reused as k1 for both backward and forward
+    // traces and stored in the s = 0 vertex.
+    double bx0, by0, bz0;
+    eval_B_clamped_outer(state, rss, seed[0], seed[1], seed[2], bx0, by0, bz0);
+
     // Backward half (against B), reversed so s increases along the line,
     // then the seed vertex at s = 0, then the forward half.
     std::vector<Vertex> back;
-    const Stop sb = trace_direction(state, rss, -1.0, seed, ds, r_end,
-                                    r_escape, cfg.fieldline_max_steps, b_floor,
-                                    back);
+    const Stop sb = trace_direction(state, rss, -1.0, seed, bx0, by0, bz0, ds,
+                                    r_end, r_escape, cfg.fieldline_max_steps,
+                                    b_floor, back);
     std::reverse(back.begin(), back.end());
     line.vertices = std::move(back);
 
-    double bx, by, bz;
-    eval_B(state, rss, seed[0], seed[1], seed[2], bx, by, bz);
     line.vertices.push_back(
-        {0.0, seed[0], seed[1], seed[2], bx, by, bz});
+        {0.0, seed[0], seed[1], seed[2], bx0, by0, bz0});
 
-    const Stop sf = trace_direction(state, rss, 1.0, seed, ds, r_end,
-                                    r_escape, cfg.fieldline_max_steps, b_floor,
-                                    line.vertices);
+    const Stop sf = trace_direction(state, rss, 1.0, seed, bx0, by0, bz0, ds,
+                                    r_end, r_escape, cfg.fieldline_max_steps,
+                                    b_floor, line.vertices);
 
     line.status = classify(sb, sf);
     line.backward = stop_name(sb);
