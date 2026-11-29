@@ -1,5 +1,7 @@
 #include "modules/magnetogram_interp_module.hpp"
 #include "fits_utils.hpp"
+#include <Kokkos_Core.hpp>
+#include <Kokkos_ScatterView.hpp>
 #include "sphere_utils.hpp"
 #include <algorithm>
 #include <cmath>
@@ -234,31 +236,36 @@ void interp_conservative_latlon(const FitsImage &img, const LatLonLayout &grid,
   // Separable contraction: first along longitude (O(ntheta_s * (nphi_s+nphi_t))),
   // then along sin(lat) (O(nphi_t * (ntheta_s+ntheta_t))).
   std::vector<double> tmp(static_cast<std::size_t>(ntheta_s) * nphi_t, 0.0);
-#pragma omp parallel for schedule(static)
-  for (int is = 0; is < ntheta_s; ++is) {
-    const double *src_row =
-        &img.pixels[static_cast<std::size_t>(is) * nphi_s];
-    double *dst_row = &tmp[static_cast<std::size_t>(is) * nphi_t];
-    for (int jt = 0; jt < nphi_t; ++jt) {
-      double acc = 0.0;
-      for (const OverlapTerm &t : phi_ov[jt])
-        acc += src_row[t.src] * t.width;
-      dst_row[jt] = acc;
-    }
-  }
+  Kokkos::parallel_for(
+      "interp_conservative_latlon_phi",
+      Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, ntheta_s),
+      [&](const int is) {
+        const double *src_row =
+            &img.pixels[static_cast<std::size_t>(is) * nphi_s];
+        double *dst_row = &tmp[static_cast<std::size_t>(is) * nphi_t];
+        for (int jt = 0; jt < nphi_t; ++jt) {
+          double acc = 0.0;
+          for (const OverlapTerm &t : phi_ov[jt])
+            acc += src_row[t.src] * t.width;
+          dst_row[jt] = acc;
+        }
+      });
 
-#pragma omp parallel for schedule(static)
-  for (int it = 0; it < ntheta_t; ++it) {
-    const int row_off = it * nphi_t;
-    for (int jt = 0; jt < nphi_t; ++jt) {
-      double flux = 0.0;
-      for (const OverlapTerm &t : mu_ov[it])
-        flux += tmp[static_cast<std::size_t>(t.src) * nphi_t + jt] * t.width;
-      const int idx = row_off + jt;
-      state.grad_r[idx] =
-          (state.areas[idx] > 0.0) ? flux / state.areas[idx] : 0.0;
-    }
-  }
+  Kokkos::parallel_for(
+      "interp_conservative_latlon_mu",
+      Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, ntheta_t),
+      [&](const int it) {
+        const int row_off = it * nphi_t;
+        for (int jt = 0; jt < nphi_t; ++jt) {
+          double flux = 0.0;
+          for (const OverlapTerm &t : mu_ov[it])
+            flux +=
+                tmp[static_cast<std::size_t>(t.src) * nphi_t + jt] * t.width;
+          const int idx = row_off + jt;
+          state.grad_r[idx] =
+              (state.areas[idx] > 0.0) ? flux / state.areas[idx] : 0.0;
+        }
+      });
 }
 
 // Minimal static 3-D KD-tree for exact nearest-vertex queries on the unit sphere
@@ -352,67 +359,64 @@ void interp_conservative_general(const FitsImage &img, SimState &state) {
   SphereKDTree tree;
   tree.build(state);
 
-  std::vector<double> flux(N, 0.0);
+  Kokkos::View<double *, Kokkos::HostSpace> flux_view("interp_flux", N);
+  auto scatter_flux = Kokkos::Experimental::create_scatter_view(flux_view);
 
-#pragma omp parallel default(none)                                             \
-    shared(img, Ntheta, Nphi, N, d_cos, dphi, h_tgt, tree, flux)
-  {
-    constexpr int kMaxSub = 64;
-    std::vector<double> local_flux(N, 0.0);
-
-#pragma omp for schedule(dynamic)
-    for (int i = 0; i < Ntheta; ++i) {
-      const double mu_lo = std::max(-1.0, -1.0 + i * d_cos);
-      const double mu_hi = std::min(1.0, -1.0 + (i + 1) * d_cos);
-      const double th_lo = std::acos(mu_hi); // smaller colatitude (north edge)
-      const double th_hi = std::acos(mu_lo); // larger colatitude (south edge)
-      const double dth = th_hi - th_lo;
-      const int sub_th = std::min(
-          kMaxSub, std::max(1, static_cast<int>(std::ceil(3.0 * dth / h_tgt))));
-      const double step_th = dth / sub_th;
-
-      for (int si = 0; si < sub_th; ++si) {
-        const double ta = th_lo + si * step_th;
-        const double tb = (si + 1 == sub_th) ? th_hi : th_lo + (si + 1) * step_th;
-        const double ca = (si == 0) ? mu_hi : std::cos(ta);
-        const double cb = (si + 1 == sub_th) ? mu_lo : std::cos(tb);
-        const double dmu_sub = ca - cb;
-        const double tmid = 0.5 * (ta + tb);
-        const double cos_theta = std::cos(tmid);
-        const double sin_theta = std::sin(tmid);
-
-        const int sub_phi = std::min(
+  constexpr int kMaxSub = 64;
+  Kokkos::parallel_for(
+      "interp_conservative_general",
+      Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, Ntheta),
+      [&](const int i) {
+        auto access = scatter_flux.access();
+        const double mu_lo = std::max(-1.0, -1.0 + i * d_cos);
+        const double mu_hi = std::min(1.0, -1.0 + (i + 1) * d_cos);
+        const double th_lo = std::acos(mu_hi); // smaller colatitude (north edge)
+        const double th_hi = std::acos(mu_lo); // larger colatitude (south edge)
+        const double dth = th_hi - th_lo;
+        const int sub_th = std::min(
             kMaxSub,
-            std::max(1, static_cast<int>(
-                            std::ceil(3.0 * sin_theta * dphi / h_tgt))));
-        const double sub_dphi = dphi / sub_phi;
-        const double A_sub = dmu_sub * sub_dphi;
+            std::max(1, static_cast<int>(std::ceil(3.0 * dth / h_tgt))));
+        const double step_th = dth / sub_th;
 
-        for (int j = 0; j < Nphi; ++j) {
-          const double val_flux =
-              img.pixels[static_cast<std::size_t>(i) * Nphi + j] * A_sub;
-          const double phi0 = j * dphi;
-          for (int sj = 0; sj < sub_phi; ++sj) {
-            const double phi_src = phi0 + (sj + 0.5) * sub_dphi;
-            const double sx = sin_theta * std::cos(phi_src);
-            const double sy = sin_theta * std::sin(phi_src);
-            const double sz = cos_theta;
-            const int nearest = tree.nearest(sx, sy, sz);
-            local_flux[nearest] += val_flux;
+        for (int si = 0; si < sub_th; ++si) {
+          const double ta = th_lo + si * step_th;
+          const double tb =
+              (si + 1 == sub_th) ? th_hi : th_lo + (si + 1) * step_th;
+          const double ca = (si == 0) ? mu_hi : std::cos(ta);
+          const double cb = (si + 1 == sub_th) ? mu_lo : std::cos(tb);
+          const double dmu_sub = ca - cb;
+          const double tmid = 0.5 * (ta + tb);
+          const double cos_theta = std::cos(tmid);
+          const double sin_theta = std::sin(tmid);
+
+          const int sub_phi = std::min(
+              kMaxSub,
+              std::max(1, static_cast<int>(
+                              std::ceil(3.0 * sin_theta * dphi / h_tgt))));
+          const double sub_dphi = dphi / sub_phi;
+          const double A_sub = dmu_sub * sub_dphi;
+
+          for (int j = 0; j < Nphi; ++j) {
+            const double val_flux =
+                img.pixels[static_cast<std::size_t>(i) * Nphi + j] * A_sub;
+            const double phi0 = j * dphi;
+            for (int sj = 0; sj < sub_phi; ++sj) {
+              const double phi_src = phi0 + (sj + 0.5) * sub_dphi;
+              const double sx = sin_theta * std::cos(phi_src);
+              const double sy = sin_theta * std::sin(phi_src);
+              const double sz = cos_theta;
+              const int nearest = tree.nearest(sx, sy, sz);
+              access(nearest) += val_flux;
+            }
           }
         }
-      }
-    }
+      });
 
-#pragma omp critical
-    {
-      for (int k = 0; k < N; ++k)
-        flux[k] += local_flux[k];
-    }
-  }
+  Kokkos::Experimental::contribute(flux_view, scatter_flux);
 
   for (int k = 0; k < N; ++k) {
-    state.grad_r[k] = (state.areas[k] > 0.0) ? flux[k] / state.areas[k] : 0.0;
+    state.grad_r[k] =
+        (state.areas[k] > 0.0) ? flux_view(k) / state.areas[k] : 0.0;
   }
 }
 
