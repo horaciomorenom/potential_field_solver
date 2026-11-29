@@ -1,4 +1,5 @@
 #include "modules/fieldline_module.hpp"
+#include "device_state.hpp"
 #include "field_eval.hpp"
 #include "grid3d.hpp"
 #include "pfss_validation.hpp"
@@ -13,7 +14,7 @@
 #include <iostream>
 #include <limits>
 #include <numeric>
-#include <omp.h>
+#include <Kokkos_Core.hpp>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -464,6 +465,591 @@ const char *stop_name(Stop s) {
   return "unknown";
 }
 
+// ---------------------------------------------------------------------------
+// Batched, step-synchronous RK4 integrator on device for direct-mode tracing.
+// Launches one Kokkos::TeamPolicy team per seed and reduces over surface
+// sources j = 0..N-1 using EvalBReducer (preserving the held-back i* guard).
+// ---------------------------------------------------------------------------
+struct BatchEndpointSummary {
+  std::string status;
+  std::string backward;
+  std::string forward;
+  std::size_t n_points = 0;
+  bool finite = true;
+  double x0 = 0, y0 = 0, z0 = 0;
+  double x1 = 0, y1 = 0, z1 = 0;
+};
+
+KOKKOS_INLINE_FUNCTION
+void compute_surface_hit_point(double x, double y, double z, double kx,
+                               double ky, double kz, double ds, double &hx,
+                               double &hy, double &hz, double &t_hit) {
+  const double b = x * kx + y * ky + z * kz;
+  const double c = x * x + y * y + z * z - 1.0;
+  const double disc = b * b - c;
+  double t = 0.0;
+  if (disc >= 0.0) {
+    const double s = Kokkos::sqrt(disc);
+    const double t1 = -b - s;
+    const double t2 = -b + s;
+    if (t1 >= 0.0 && t1 <= ds)
+      t = t1;
+    else if (t2 >= 0.0 && t2 <= ds)
+      t = t2;
+  }
+  t_hit = t;
+  hx = x + t * kx;
+  hy = y + t * ky;
+  hz = z + t * kz;
+  const double hr = Kokkos::sqrt(hx * hx + hy * hy + hz * hz);
+  if (hr > 0.0) {
+    hx /= hr;
+    hy /= hr;
+    hz /= hr;
+  }
+}
+
+void eval_batch_B_device(const SurfaceSourcesView &src, double rss,
+                         const Kokkos::View<const double *> &qx,
+                         const Kokkos::View<const double *> &qy,
+                         const Kokkos::View<const double *> &qz,
+                         const Kokkos::View<const int *> &eval_mask,
+                         const Kokkos::View<double *> &bx,
+                         const Kokkos::View<double *> &by,
+                         const Kokkos::View<double *> &bz) {
+  const int M = static_cast<int>(qx.extent(0));
+  const int N = src.n_surface;
+  using TeamPolicy = Kokkos::TeamPolicy<>;
+  using MemberType = TeamPolicy::member_type;
+
+  Kokkos::parallel_for(
+      "fieldline_eval_B_team", TeamPolicy(M, Kokkos::AUTO),
+      KOKKOS_LAMBDA(const MemberType &team) {
+        const int t = team.league_rank();
+        if (!eval_mask(t))
+          return;
+
+        double xt = qx(t);
+        double yt = qy(t);
+        double zt = qz(t);
+        double outer_factor = 1.0;
+
+        double rt = Kokkos::sqrt(xt * xt + yt * yt + zt * zt);
+        if (rss > 0.0 && rt > rss) {
+          const double scale = rss / rt;
+          xt *= scale;
+          yt *= scale;
+          zt *= scale;
+          rt = rss;
+          outer_factor = scale * scale;
+        }
+
+        constexpr double surface_tol = 1e-6;
+        if (rt < 1.0 - surface_tol) {
+          Kokkos::single(Kokkos::PerTeam(team), [&]() {
+            bx(t) = 0.0;
+            by(t) = 0.0;
+            bz(t) = 0.0;
+          });
+          return;
+        }
+
+        const double inv_rt = 1.0 / rt;
+        const double rhx = xt * inv_rt;
+        const double rhy = yt * inv_rt;
+        const double rhz = zt * inv_rt;
+
+        EvalBAccum acc;
+        Kokkos::parallel_reduce(
+            Kokkos::TeamThreadRange(team, N),
+            [&](const int j, EvalBAccum &local) {
+              const double xs = src.x(j);
+              const double ys = src.y(j);
+              const double zs = src.z(j);
+              const double dx = xt - xs;
+              const double dy = yt - ys;
+              const double dz = zt - zs;
+              const double R2 = dx * dx + dy * dy + dz * dz;
+
+              if (R2 == 0.0) {
+                if (local.has_star_term) {
+                  local.sx += local.g_star * local.ax_star;
+                  local.sy += local.g_star * local.ay_star;
+                  local.sz += local.g_star * local.az_star;
+                  local.kx += local.ax_star;
+                  local.ky += local.ay_star;
+                  local.kz += local.az_star;
+                }
+                local.R2min = 0.0;
+                local.istar = j;
+                local.g_star = src.grad_r(j);
+                local.has_star_term = 0;
+                return;
+              }
+
+              double gx, gy, gz;
+              green_function_gradient_precomp(xs, ys, zs, xt, yt, zt, rt, rhx,
+                                              rhy, rhz, rss, gx, gy, gz);
+              const double A = src.areas(j);
+              const double ax = gx * A;
+              const double ay = gy * A;
+              const double az = gz * A;
+
+              if (R2 < local.R2min ||
+                  (R2 == local.R2min && j < local.istar)) {
+                if (local.has_star_term) {
+                  local.sx += local.g_star * local.ax_star;
+                  local.sy += local.g_star * local.ay_star;
+                  local.sz += local.g_star * local.az_star;
+                  local.kx += local.ax_star;
+                  local.ky += local.ay_star;
+                  local.kz += local.az_star;
+                }
+                local.R2min = R2;
+                local.istar = j;
+                local.ax_star = ax;
+                local.ay_star = ay;
+                local.az_star = az;
+                local.g_star = src.grad_r(j);
+                local.has_star_term = 1;
+              } else {
+                const double g = src.grad_r(j);
+                local.sx += g * ax;
+                local.sy += g * ay;
+                local.sz += g * az;
+                local.kx += ax;
+                local.ky += ay;
+                local.kz += az;
+              }
+            },
+            EvalBReducer(acc));
+
+        Kokkos::single(Kokkos::PerTeam(team), [&]() {
+          if (acc.istar >= 0) {
+            const double m = -4.0 * M_PI / (rt * rt * rt);
+            acc.sx += acc.g_star * (m * xt - acc.kx);
+            acc.sy += acc.g_star * (m * yt - acc.ky);
+            acc.sz += acc.g_star * (m * zt - acc.kz);
+          }
+          const double factor = -outer_factor / (4.0 * M_PI);
+          bx(t) = factor * acc.sx;
+          by(t) = factor * acc.sy;
+          bz(t) = factor * acc.sz;
+        });
+      });
+}
+
+void trace_batch_direct_device(
+    const SurfaceSourcesView &src, double rss,
+    const std::vector<std::array<double, 3>> &seeds, std::size_t begin,
+    std::size_t end, int max_steps, double ds, double r_end, double r_escape,
+    double b_floor, bool store_polylines, std::vector<FieldLine> &lines,
+    std::vector<BatchEndpointSummary> &summaries) {
+  const int M = static_cast<int>(end - begin);
+  if (M <= 0)
+    return;
+
+  // Upload batch seed coordinates.
+  Kokkos::View<double *> d_sx("seed_x", M), d_sy("seed_y", M),
+      d_sz("seed_z", M);
+  {
+    auto h_sx = Kokkos::create_mirror_view(d_sx);
+    auto h_sy = Kokkos::create_mirror_view(d_sy);
+    auto h_sz = Kokkos::create_mirror_view(d_sz);
+    for (int t = 0; t < M; ++t) {
+      h_sx(t) = seeds[begin + t][0];
+      h_sy(t) = seeds[begin + t][1];
+      h_sz(t) = seeds[begin + t][2];
+    }
+    Kokkos::deep_copy(d_sx, h_sx);
+    Kokkos::deep_copy(d_sy, h_sy);
+    Kokkos::deep_copy(d_sz, h_sz);
+  }
+
+  // Evaluate B at all seeds once.
+  Kokkos::View<double *> d_sbx("seed_bx", M), d_sby("seed_by", M),
+      d_sbz("seed_bz", M);
+  Kokkos::View<int *> d_all_active("all_active", M);
+  Kokkos::deep_copy(d_all_active, 1);
+  eval_batch_B_device(src, rss, d_sx, d_sy, d_sz, d_all_active, d_sbx, d_sby,
+                      d_sbz);
+
+  // Per-direction working arrays.
+  Kokkos::View<double *> d_x("cur_x", M), d_y("cur_y", M), d_z("cur_z", M);
+  Kokkos::View<double *> d_bx("cur_bx", M), d_by("cur_by", M),
+      d_bz("cur_bz", M);
+  Kokkos::View<double *> d_qx("q_x", M), d_qy("q_y", M), d_qz("q_z", M);
+  Kokkos::View<double *> d_qbx("q_bx", M), d_qby("q_by", M), d_qbz("q_bz", M);
+  Kokkos::View<double *> d_k1x("k1x", M), d_k1y("k1y", M), d_k1z("k1z", M);
+  Kokkos::View<double *> d_k2x("k2x", M), d_k2y("k2y", M), d_k2z("k2z", M);
+  Kokkos::View<double *> d_k3x("k3x", M), d_k3y("k3y", M), d_k3z("k3z", M);
+  Kokkos::View<int *> d_active("active", M);
+  Kokkos::View<int *> d_hit_pending("hit_pending", M);
+  Kokkos::View<double *> d_hit_s("hit_s", M);
+
+  // Per-direction outputs: stop code (int), step count, endpoint, finite flag.
+  Kokkos::View<int *[2]> d_stop("stop", M);
+  Kokkos::View<int *[2]> d_count("count", M);
+  Kokkos::View<double *[2]> d_endx("endx", M), d_endy("endy", M),
+      d_endz("endz", M);
+  Kokkos::View<int *> d_finite("finite", M);
+  Kokkos::parallel_for(
+      "init_finite", M, KOKKOS_LAMBDA(const int t) {
+        d_finite(t) = (Kokkos::isfinite(d_sx(t)) && Kokkos::isfinite(d_sy(t)) &&
+                       Kokkos::isfinite(d_sz(t)))
+                          ? 1
+                          : 0;
+      });
+
+  // Optional full polyline storage: (2 directions, M seeds, max_steps).
+  Kokkos::View<double **[7]> d_poly_bwd, d_poly_fwd;
+  if (store_polylines && max_steps > 0) {
+    d_poly_bwd = Kokkos::View<double **[7]>("poly_bwd", M, max_steps);
+    d_poly_fwd = Kokkos::View<double **[7]>("poly_fwd", M, max_steps);
+  }
+
+  for (int dir = 0; dir < 2; ++dir) {
+    const double sign = (dir == 0) ? -1.0 : 1.0;
+    auto d_poly = (dir == 0) ? d_poly_bwd : d_poly_fwd;
+
+    Kokkos::parallel_for(
+        "init_dir", M, KOKKOS_LAMBDA(const int t) {
+          d_x(t) = d_sx(t);
+          d_y(t) = d_sy(t);
+          d_z(t) = d_sz(t);
+          d_bx(t) = d_sbx(t);
+          d_by(t) = d_sby(t);
+          d_bz(t) = d_sbz(t);
+          d_endx(t, dir) = d_sx(t);
+          d_endy(t, dir) = d_sy(t);
+          d_endz(t, dir) = d_sz(t);
+          d_count(t, dir) = 0;
+          d_stop(t, dir) = static_cast<int>(Stop::truncated);
+          d_active(t) = 1;
+          d_hit_pending(t) = 0;
+        });
+
+    for (int step = 1; step <= max_steps; ++step) {
+      int n_active = 0;
+      Kokkos::parallel_reduce(
+          "count_active", M,
+          KOKKOS_LAMBDA(const int t, int &sum) { sum += d_active(t); },
+          n_active);
+      if (n_active == 0)
+        break;
+
+      // Stage 1: k1 from current (bx, by, bz) -> query point (x2, y2, z2)
+      Kokkos::parallel_for(
+          "rk4_stage1", M, KOKKOS_LAMBDA(const int t) {
+            d_hit_pending(t) = 0;
+            if (!d_active(t))
+              return;
+            const double bx0 = d_bx(t), by0 = d_by(t), bz0 = d_bz(t);
+            const double bm = Kokkos::sqrt(bx0 * bx0 + by0 * by0 + bz0 * bz0);
+            if (!(bm > b_floor)) {
+              d_stop(t, dir) = static_cast<int>(Stop::null_point);
+              d_active(t) = 0;
+              return;
+            }
+            const double k1x = sign * bx0 / bm;
+            const double k1y = sign * by0 / bm;
+            const double k1z = sign * bz0 / bm;
+            d_k1x(t) = k1x;
+            d_k1y(t) = k1y;
+            d_k1z(t) = k1z;
+
+            const double x2 = d_x(t) + 0.5 * ds * k1x;
+            const double y2 = d_y(t) + 0.5 * ds * k1y;
+            const double z2 = d_z(t) + 0.5 * ds * k1z;
+            if (x2 * x2 + y2 * y2 + z2 * z2 < 1.0) {
+              double hx, hy, hz, th;
+              compute_surface_hit_point(d_x(t), d_y(t), d_z(t), k1x, k1y, k1z,
+                                        ds, hx, hy, hz, th);
+              d_qx(t) = hx;
+              d_qy(t) = hy;
+              d_qz(t) = hz;
+              d_hit_s(t) = sign * ((step - 1) * ds + th);
+              d_hit_pending(t) = 1;
+              d_stop(t, dir) = static_cast<int>(Stop::footpoint);
+              d_active(t) = 0;
+            } else {
+              d_qx(t) = x2;
+              d_qy(t) = y2;
+              d_qz(t) = z2;
+            }
+          });
+
+      // Evaluate B at stage-1 query points (active seeds only; hits deferred
+      // until after stage 4 or evaluated together). Let's evaluate active now.
+      eval_batch_B_device(src, rss, d_qx, d_qy, d_qz, d_active, d_qbx, d_qby,
+                          d_qbz);
+
+      // Stage 2: k2 -> query point (x3, y3, z3)
+      Kokkos::parallel_for(
+          "rk4_stage2", M, KOKKOS_LAMBDA(const int t) {
+            if (!d_active(t))
+              return;
+            const double bx0 = d_qbx(t), by0 = d_qby(t), bz0 = d_qbz(t);
+            const double bm = Kokkos::sqrt(bx0 * bx0 + by0 * by0 + bz0 * bz0);
+            if (!(bm > b_floor)) {
+              d_stop(t, dir) = static_cast<int>(Stop::null_point);
+              d_active(t) = 0;
+              return;
+            }
+            const double k2x = sign * bx0 / bm;
+            const double k2y = sign * by0 / bm;
+            const double k2z = sign * bz0 / bm;
+            d_k2x(t) = k2x;
+            d_k2y(t) = k2y;
+            d_k2z(t) = k2z;
+
+            const double x3 = d_x(t) + 0.5 * ds * k2x;
+            const double y3 = d_y(t) + 0.5 * ds * k2y;
+            const double z3 = d_z(t) + 0.5 * ds * k2z;
+            if (x3 * x3 + y3 * y3 + z3 * z3 < 1.0) {
+              double hx, hy, hz, th;
+              compute_surface_hit_point(d_x(t), d_y(t), d_z(t), d_k1x(t),
+                                        d_k1y(t), d_k1z(t), ds, hx, hy, hz, th);
+              d_qx(t) = hx;
+              d_qy(t) = hy;
+              d_qz(t) = hz;
+              d_hit_s(t) = sign * ((step - 1) * ds + th);
+              d_hit_pending(t) = 1;
+              d_stop(t, dir) = static_cast<int>(Stop::footpoint);
+              d_active(t) = 0;
+            } else {
+              d_qx(t) = x3;
+              d_qy(t) = y3;
+              d_qz(t) = z3;
+            }
+          });
+
+      eval_batch_B_device(src, rss, d_qx, d_qy, d_qz, d_active, d_qbx, d_qby,
+                          d_qbz);
+
+      // Stage 3: k3 -> query point (x4, y4, z4)
+      Kokkos::parallel_for(
+          "rk4_stage3", M, KOKKOS_LAMBDA(const int t) {
+            if (!d_active(t))
+              return;
+            const double bx0 = d_qbx(t), by0 = d_qby(t), bz0 = d_qbz(t);
+            const double bm = Kokkos::sqrt(bx0 * bx0 + by0 * by0 + bz0 * bz0);
+            if (!(bm > b_floor)) {
+              d_stop(t, dir) = static_cast<int>(Stop::null_point);
+              d_active(t) = 0;
+              return;
+            }
+            const double k3x = sign * bx0 / bm;
+            const double k3y = sign * by0 / bm;
+            const double k3z = sign * bz0 / bm;
+            d_k3x(t) = k3x;
+            d_k3y(t) = k3y;
+            d_k3z(t) = k3z;
+
+            const double x4 = d_x(t) + ds * k3x;
+            const double y4 = d_y(t) + ds * k3y;
+            const double z4 = d_z(t) + ds * k3z;
+            if (x4 * x4 + y4 * y4 + z4 * z4 < 1.0) {
+              double hx, hy, hz, th;
+              compute_surface_hit_point(d_x(t), d_y(t), d_z(t), d_k1x(t),
+                                        d_k1y(t), d_k1z(t), ds, hx, hy, hz, th);
+              d_qx(t) = hx;
+              d_qy(t) = hy;
+              d_qz(t) = hz;
+              d_hit_s(t) = sign * ((step - 1) * ds + th);
+              d_hit_pending(t) = 1;
+              d_stop(t, dir) = static_cast<int>(Stop::footpoint);
+              d_active(t) = 0;
+            } else {
+              d_qx(t) = x4;
+              d_qy(t) = y4;
+              d_qz(t) = z4;
+            }
+          });
+
+      eval_batch_B_device(src, rss, d_qx, d_qy, d_qz, d_active, d_qbx, d_qby,
+                          d_qbz);
+
+      // Stage 4: k4 -> accepted vertex (nx, ny, nz) or surface hit.
+      // Combine active + hit_pending into eval_mask for the final B eval of
+      // this step!
+      Kokkos::View<int *> d_eval_final("eval_final", M);
+      Kokkos::parallel_for(
+          "rk4_stage4", M, KOKKOS_LAMBDA(const int t) {
+            if (d_hit_pending(t)) {
+              d_eval_final(t) = 1;
+              return;
+            }
+            if (!d_active(t)) {
+              d_eval_final(t) = 0;
+              return;
+            }
+            const double bx0 = d_qbx(t), by0 = d_qby(t), bz0 = d_qbz(t);
+            const double bm = Kokkos::sqrt(bx0 * bx0 + by0 * by0 + bz0 * bz0);
+            if (!(bm > b_floor)) {
+              d_stop(t, dir) = static_cast<int>(Stop::null_point);
+              d_active(t) = 0;
+              d_eval_final(t) = 0;
+              return;
+            }
+            const double k4x = sign * bx0 / bm;
+            const double k4y = sign * by0 / bm;
+            const double k4z = sign * bz0 / bm;
+
+            const double nx = d_x(t) + (ds / 6.0) * (d_k1x(t) + 2.0 * d_k2x(t) +
+                                                     2.0 * d_k3x(t) + k4x);
+            const double ny = d_y(t) + (ds / 6.0) * (d_k1y(t) + 2.0 * d_k2y(t) +
+                                                     2.0 * d_k3y(t) + k4y);
+            const double nz = d_z(t) + (ds / 6.0) * (d_k1z(t) + 2.0 * d_k2z(t) +
+                                                     2.0 * d_k3z(t) + k4z);
+            const double r = Kokkos::sqrt(nx * nx + ny * ny + nz * nz);
+            if (r < 1.0) {
+              double hx, hy, hz, th;
+              compute_surface_hit_point(d_x(t), d_y(t), d_z(t), d_k1x(t),
+                                        d_k1y(t), d_k1z(t), ds, hx, hy, hz, th);
+              d_qx(t) = hx;
+              d_qy(t) = hy;
+              d_qz(t) = hz;
+              d_hit_s(t) = sign * ((step - 1) * ds + th);
+              d_hit_pending(t) = 1;
+              d_stop(t, dir) = static_cast<int>(Stop::footpoint);
+              d_active(t) = 0;
+              d_eval_final(t) = 1;
+            } else {
+              d_qx(t) = nx;
+              d_qy(t) = ny;
+              d_qz(t) = nz;
+              d_eval_final(t) = 1;
+            }
+          });
+
+      eval_batch_B_device(src, rss, d_qx, d_qy, d_qz, d_eval_final, d_qbx,
+                          d_qby, d_qbz);
+
+      // Commit accepted vertices and surface hits, and check r_end / r_escape.
+      Kokkos::parallel_for(
+          "rk4_commit", M, KOKKOS_LAMBDA(const int t) {
+            if (!d_eval_final(t))
+              return;
+            const double vx = d_qx(t);
+            const double vy = d_qy(t);
+            const double vz = d_qz(t);
+            const double vbx = d_qbx(t);
+            const double vby = d_qby(t);
+            const double vbz = d_qbz(t);
+            const double vs =
+                d_hit_pending(t) ? d_hit_s(t) : (sign * step * ds);
+
+            const int idx = d_count(t, dir);
+            d_count(t, dir) = idx + 1;
+            d_endx(t, dir) = vx;
+            d_endy(t, dir) = vy;
+            d_endz(t, dir) = vz;
+            if (!(Kokkos::isfinite(vx) && Kokkos::isfinite(vy) &&
+                  Kokkos::isfinite(vz))) {
+              d_finite(t) = 0;
+            }
+
+            if (store_polylines) {
+              d_poly(t, idx, 0) = vs;
+              d_poly(t, idx, 1) = vx;
+              d_poly(t, idx, 2) = vy;
+              d_poly(t, idx, 3) = vz;
+              d_poly(t, idx, 4) = vbx;
+              d_poly(t, idx, 5) = vby;
+              d_poly(t, idx, 6) = vbz;
+            }
+
+            if (d_active(t)) {
+              d_x(t) = vx;
+              d_y(t) = vy;
+              d_z(t) = vz;
+              d_bx(t) = vbx;
+              d_by(t) = vby;
+              d_bz(t) = vbz;
+              const double r = Kokkos::sqrt(vx * vx + vy * vy + vz * vz);
+              if (r < r_end) {
+                d_stop(t, dir) = static_cast<int>(Stop::footpoint);
+                d_active(t) = 0;
+              } else if (r > r_escape) {
+                d_stop(t, dir) = static_cast<int>(Stop::open);
+                d_active(t) = 0;
+              }
+            }
+          });
+    }
+  }
+  Kokkos::fence();
+
+  // Copy summaries back to host.
+  auto h_stop = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_stop);
+  auto h_count =
+      Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_count);
+  auto h_endx = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_endx);
+  auto h_endy = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_endy);
+  auto h_endz = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_endz);
+  auto h_finite =
+      Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_finite);
+
+  summaries.resize(M);
+  for (int t = 0; t < M; ++t) {
+    const Stop bwd = static_cast<Stop>(h_stop(t, 0));
+    const Stop fwd = static_cast<Stop>(h_stop(t, 1));
+    summaries[t].status = classify(bwd, fwd);
+    summaries[t].backward = stop_name(bwd);
+    summaries[t].forward = stop_name(fwd);
+    summaries[t].n_points =
+        static_cast<std::size_t>(h_count(t, 0) + 1 + h_count(t, 1));
+    summaries[t].finite = (h_finite(t) != 0);
+    summaries[t].x0 = h_endx(t, 0);
+    summaries[t].y0 = h_endy(t, 0);
+    summaries[t].z0 = h_endz(t, 0);
+    summaries[t].x1 = h_endx(t, 1);
+    summaries[t].y1 = h_endy(t, 1);
+    summaries[t].z1 = h_endz(t, 1);
+  }
+
+  if (store_polylines) {
+    auto h_sbx =
+        Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_sbx);
+    auto h_sby =
+        Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_sby);
+    auto h_sbz =
+        Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_sbz);
+    auto h_poly_bwd =
+        Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_poly_bwd);
+    auto h_poly_fwd =
+        Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_poly_fwd);
+
+    lines.resize(M);
+    for (int t = 0; t < M; ++t) {
+      FieldLine fl;
+      fl.seed = seeds[begin + t];
+      fl.status = summaries[t].status;
+      fl.backward = summaries[t].backward;
+      fl.forward = summaries[t].forward;
+      const int nb = h_count(t, 0);
+      const int nf = h_count(t, 1);
+      fl.vertices.reserve(static_cast<std::size_t>(nb + 1 + nf));
+      for (int i = nb - 1; i >= 0; --i) {
+        fl.vertices.push_back({h_poly_bwd(t, i, 0), h_poly_bwd(t, i, 1),
+                               h_poly_bwd(t, i, 2), h_poly_bwd(t, i, 3),
+                               h_poly_bwd(t, i, 4), h_poly_bwd(t, i, 5),
+                               h_poly_bwd(t, i, 6)});
+      }
+      fl.vertices.push_back({0.0, fl.seed[0], fl.seed[1], fl.seed[2], h_sbx(t),
+                             h_sby(t), h_sbz(t)});
+      for (int i = 0; i < nf; ++i) {
+        fl.vertices.push_back({h_poly_fwd(t, i, 0), h_poly_fwd(t, i, 1),
+                               h_poly_fwd(t, i, 2), h_poly_fwd(t, i, 3),
+                               h_poly_fwd(t, i, 4), h_poly_fwd(t, i, 5),
+                               h_poly_fwd(t, i, 6)});
+      }
+      lines[t] = std::move(fl);
+    }
+  }
+}
+
 template <typename EvalFn>
 FieldLine trace_one(const EvalFn &eval_fn, const RunConfig &cfg,
                     const std::array<double, 3> &seed, double ds, double r_end,
@@ -588,55 +1174,76 @@ void FieldlineModule::execute(const RunConfig &cfg, SimState &state) {
   }
   double integration = 0, conversion = 0, serialization = 0;
   std::vector<FieldLine> representative;
-  auto direct_eval = [&](double x, double y, double z, double &bx, double &by,
-                         double &bz) {
-    eval_B_clamped_outer(state, rss, x, y, z, bx, by, bz);
-  };
+  SurfaceSourcesView d_src;
+  if (!use_interp) {
+    d_src = upload_surface_sources(state);
+  }
   for (std::size_t begin = 0; begin < seeds.size(); begin += batch) {
     const std::size_t end = std::min(begin + batch, seeds.size());
-    std::vector<FieldLine> lines(end-begin);
+    const std::size_t batch_n = end - begin;
+    const bool need_rep =
+        !cfg.fieldline_representative_file.empty() && begin < 24;
+    const bool store_polylines = cfg.fieldline_write_output || need_rep;
+
+    std::vector<FieldLine> lines;
+    std::vector<BatchEndpointSummary> summaries;
     const auto integration_start = Clock::now();
     if (use_interp) {
-#pragma omp parallel for schedule(dynamic) default(none)                       \
-    shared(seeds, lines, interp, cfg, ds, r_end, r_escape, b_floor, begin, end)
-      for (std::size_t i = begin; i < end; ++i)
-        lines[i - begin] = trace_one(interp, cfg, seeds[i], ds, r_end,
-                                     r_escape, b_floor);
+      lines.resize(batch_n);
+      Kokkos::parallel_for(
+          "fieldline_trace_interp",
+          Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(begin, end),
+          [&](const std::size_t i) {
+            lines[i - begin] =
+                trace_one(interp, cfg, seeds[i], ds, r_end, r_escape, b_floor);
+          });
     } else {
-#pragma omp parallel for schedule(dynamic) default(none)                       \
-    shared(seeds, lines, direct_eval, cfg, ds, r_end, r_escape, b_floor, begin, end)
-      for (std::size_t i = begin; i < end; ++i)
-        lines[i - begin] = trace_one(direct_eval, cfg, seeds[i], ds, r_end,
-                                     r_escape, b_floor);
+      trace_batch_direct_device(d_src, rss, seeds, begin, end,
+                                cfg.fieldline_max_steps, ds, r_end, r_escape,
+                                b_floor, store_polylines, lines, summaries);
     }
     const double batch_integration = seconds(integration_start);
     integration += batch_integration;
     const auto conversion_start = Clock::now();
-    struct Diagnostic { bool finite; };
-    std::vector<Diagnostic> checks(lines.size());
-    for (std::size_t j = 0; j < lines.size(); ++j) {
-      bool finite = true;
-      for (const auto &v : lines[j].vertices)
-        finite = finite && std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-      checks[j] = {finite};
+    if (use_interp) {
+      summaries.resize(batch_n);
+      for (std::size_t j = 0; j < batch_n; ++j) {
+        const auto &line = lines[j];
+        bool finite = true;
+        for (const auto &v : line.vertices)
+          finite = finite && std::isfinite(v.x) && std::isfinite(v.y) &&
+                   std::isfinite(v.z);
+        const auto &v0 = line.vertices.front(), &v1 = line.vertices.back();
+        summaries[j] = {line.status,
+                        line.backward,
+                        line.forward,
+                        line.vertices.size(),
+                        finite,
+                        v0.x,
+                        v0.y,
+                        v0.z,
+                        v1.x,
+                        v1.y,
+                        v1.z};
+      }
     }
     conversion += seconds(conversion_start);
     const auto serialization_start = Clock::now();
-    if (cfg.fieldline_write_output) write_lines(cfg.fieldline_output_file, lines, begin);
-    for (std::size_t j = 0; j < lines.size(); ++j) {
-      const auto &line = lines[j];
+    if (cfg.fieldline_write_output)
+      write_lines(cfg.fieldline_output_file, lines, begin);
+    for (std::size_t j = 0; j < batch_n; ++j) {
       if (diagnostics) {
-        const auto &v0 = line.vertices.front(), &v1 = line.vertices.back();
-        diagnostics << begin+j << ',' << line.status << ',' << line.backward << ','
-                    << line.forward << ',' << line.vertices.size() << ',' << checks[j].finite
-                    << ',' << v0.x << ',' << v0.y << ',' << v0.z
-                    << ',' << v1.x << ',' << v1.y << ',' << v1.z << '\n';
+        const auto &s = summaries[j];
+        diagnostics << begin + j << ',' << s.status << ',' << s.backward << ','
+                    << s.forward << ',' << s.n_points << ',' << s.finite << ','
+                    << s.x0 << ',' << s.y0 << ',' << s.z0 << ',' << s.x1 << ','
+                    << s.y1 << ',' << s.z1 << '\n';
       }
-      if (!cfg.fieldline_representative_file.empty() && begin+j < 24)
-        representative.push_back(line);
+      if (!cfg.fieldline_representative_file.empty() && begin + j < 24)
+        representative.push_back(lines[j]);
     }
     if (diagnostics) diagnostics.flush();
-    if (!cfg.fieldline_representative_file.empty() && begin < 24)
+    if (need_rep)
       write_lines(cfg.fieldline_representative_file, representative);
     serialization += seconds(serialization_start);
     if (metrics) {
@@ -644,7 +1251,8 @@ void FieldlineModule::execute(const RunConfig &cfg, SimState &state) {
               << ",\"preparation\":" << preparation << ",\"seed_setup\":" << seed_setup
               << ",\"integration\":" << integration << ",\"conversion\":" << conversion
               << ",\"serialization\":" << serialization
-              << ",\"omp_max_threads\":" << omp_get_max_threads()
+              << ",\"omp_max_threads\":" << Kokkos::DefaultExecutionSpace::concurrency()
+              << ",\"kokkos_execution_space\":\"" << Kokkos::DefaultExecutionSpace::name() << "\""
               << ",\"batch_integration\":" << batch_integration << "}\n";
       metrics.flush();
     }
