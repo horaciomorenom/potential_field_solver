@@ -21,6 +21,46 @@ endif()
 # where you compile on a login node but run on compute nodes.
 set(CPU_ARCH "" CACHE STRING "Target CPU microarchitecture for -march (empty = generic)")
 
+# Kokkos integration: prefer an installed Kokkos package; fall back to
+# FetchContent when PFS_USE_FETCHCONTENT_KOKKOS is ON.
+option(PFS_USE_FETCHCONTENT_KOKKOS "Fetch Kokkos via FetchContent if not found" ON)
+set(PFS_KOKKOS_VERSION "4.5.01" CACHE STRING "Kokkos git tag to fetch when using FetchContent")
+
+# On macOS with Apple Clang, provide the Homebrew libomp shim if Kokkos OpenMP
+# is requested and CMake's default find_package(OpenMP) would fail.
+if(APPLE AND Kokkos_ENABLE_OPENMP)
+  find_package(OpenMP QUIET)
+  if(NOT OpenMP_CXX_FOUND)
+    execute_process(COMMAND brew --prefix libomp
+                    OUTPUT_VARIABLE LIBOMP_PREFIX
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET)
+    if(LIBOMP_PREFIX)
+      set(OpenMP_CXX_FLAGS "-Xpreprocessor -fopenmp -I${LIBOMP_PREFIX}/include" CACHE STRING "" FORCE)
+      set(OpenMP_CXX_LIB_NAMES "omp" CACHE STRING "" FORCE)
+      set(OpenMP_omp_LIBRARY "${LIBOMP_PREFIX}/lib/libomp.dylib" CACHE FILEPATH "" FORCE)
+    endif()
+  endif()
+endif()
+
+find_package(Kokkos QUIET)
+if(NOT Kokkos_FOUND)
+  if(PFS_USE_FETCHCONTENT_KOKKOS)
+    include(FetchContent)
+    set(Kokkos_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+    set(Kokkos_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+      kokkos
+      GIT_REPOSITORY https://github.com/kokkos/kokkos.git
+      GIT_TAG ${PFS_KOKKOS_VERSION}
+      GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(kokkos)
+  else()
+    find_package(Kokkos REQUIRED)
+  endif()
+endif()
+
 # Generate config header (version info available in source)
 configure_file(config.h.in config.h)
 

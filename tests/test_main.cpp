@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 #include "test_framework.hpp"
 
+#include <Kokkos_Core.hpp>
 #include <cstring>
 
 namespace pfstest {
@@ -86,6 +87,7 @@ int run_all(const std::string &filter, bool list_only) {
 } // namespace pfstest
 
 int main(int argc, char **argv) {
+  Kokkos::ScopeGuard kokkos(argc, argv);
   std::string suite;
   bool list = false;
 

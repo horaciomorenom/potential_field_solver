@@ -27,11 +27,59 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
+    },
+    {
+      "name": "laptop-kokkos-serial",
+      "displayName": "Laptop Kokkos Serial (macOS)",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "Kokkos_ENABLE_SERIAL": "ON"
+      }
+    },
+    {
+      "name": "laptop-kokkos-omp",
+      "displayName": "Laptop Kokkos OpenMP (macOS)",
+      "binaryDir": "${sourceDir}/build-omp",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "Kokkos_ENABLE_OPENMP": "ON",
+        "Kokkos_ENABLE_SERIAL": "ON"
+      }
+    },
+    {
+      "name": "hpc-kokkos-omp",
+      "displayName": "U-M Great Lakes Kokkos OpenMP (Skylake-SP)",
+      "binaryDir": "${sourceDir}/build-hpc-omp",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_COMPILER": "g++",
+        "Kokkos_ENABLE_OPENMP": "ON",
+        "Kokkos_ENABLE_SERIAL": "ON",
+        "Kokkos_ARCH_SKX": "ON"
+      }
+    },
+    {
+      "name": "hpc-kokkos-cuda",
+      "displayName": "U-M Great Lakes Kokkos CUDA (Volta V100)",
+      "binaryDir": "${sourceDir}/build-hpc-cuda",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_COMPILER": "nvcc_wrapper",
+        "Kokkos_ENABLE_CUDA": "ON",
+        "Kokkos_ENABLE_CUDA_LAMBDA": "ON",
+        "Kokkos_ENABLE_SERIAL": "ON",
+        "Kokkos_ARCH_VOLTA70": "ON"
+      }
     }
   ],
   "buildPresets": [
     { "name": "laptop", "configurePreset": "laptop" },
     { "name": "hpc", "configurePreset": "hpc" },
-    { "name": "debug", "configurePreset": "debug" }
+    { "name": "debug", "configurePreset": "debug" },
+    { "name": "laptop-kokkos-serial", "configurePreset": "laptop-kokkos-serial" },
+    { "name": "laptop-kokkos-omp", "configurePreset": "laptop-kokkos-omp" },
+    { "name": "hpc-kokkos-omp", "configurePreset": "hpc-kokkos-omp" },
+    { "name": "hpc-kokkos-cuda", "configurePreset": "hpc-kokkos-cuda" }
   ]
 }

@@ -14,6 +14,7 @@
 #include "modules/radial_grid_module.hpp"
 #include "structs.hpp"
 
+#include <Kokkos_Core.hpp>
 #include <chrono>
 #include <fstream>
 #include <iomanip>
@@ -58,6 +59,7 @@ static ModuleFactory make_factory() {
 }
 
 int main(int argc, char *argv[]) {
+  Kokkos::ScopeGuard kokkos(argc, argv);
   std::cout << "PotentialFieldSolver v" << PROJECT_VERSION_MAJOR << "."
             << PROJECT_VERSION_MINOR << "\n";
 
