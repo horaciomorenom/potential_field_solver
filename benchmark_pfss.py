@@ -113,12 +113,22 @@ def environment():
             'packages': {k: importlib.metadata.version(k) for k in PACKAGES}}
 
 
-def code_identity():
+def code_identity(solver_bin=None):
+    solver_bin = Path(solver_bin).resolve() if solver_bin else (REPO/'build/executables/potential_solver')
+    cmake_cache = solver_bin.parent.parent/'CMakeCache.txt'
     paths = [REPO/'benchmark_pfss.py', *sorted((REPO/'benchmarks').glob('*.py')),
              REPO/'executables/potential_solver.cpp', REPO/'CMakeLists.txt',
              *sorted((REPO/'src').rglob('*.cpp')), *sorted((REPO/'src').rglob('*.hpp')),
-             REPO/'build/executables/potential_solver', REPO/'build/CMakeCache.txt']
-    return {str(p.relative_to(REPO)): sha(p) for p in paths if p.is_file()}
+             solver_bin, cmake_cache]
+    out = {}
+    for p in paths:
+        if p.is_file():
+            try:
+                key = str(p.relative_to(REPO))
+            except ValueError:
+                key = str(p)
+            out[key] = sha(p)
+    return out
 
 
 def overlap_weights(source_edges, target_edges, periodic=False):
@@ -514,7 +524,7 @@ def run(args):
             if backend == 'cpp_volume':
                 cfg.update({'n_radial': args.nrho + 1, 'r_max': 2.5, 'radial_grid_type': 'log'})
             (folder/'namelist.txt').write_text(''.join(f'{k} {v}\n' for k, v in cfg.items()))
-            cmd = [str(REPO/'build/executables/potential_solver'), str(folder/'namelist.txt')]
+            cmd = [str(args.solver_bin), str(folder/'namelist.txt')]
         else:
             cmd = [sys.executable, str(REPO/'benchmarks/pfss_worker.py'), str(folder/'worker.json')]
         # Retry from scratch: retain previous failure result in raw measurements, no stale checkpoints.
@@ -710,6 +720,8 @@ def parser():
             q.add_argument('--invocation-timeout', type=float, default=3600, help='Seconds for this invocation')
             q.add_argument('--resume', action='store_true')
             q.add_argument('--no-warmup', action='store_true')
+            q.add_argument('--solver-bin', type=Path, default=REPO/'build/executables/potential_solver',
+                           help='Path to potential_solver executable')
     return p
 
 
