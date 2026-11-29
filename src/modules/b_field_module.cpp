@@ -1,7 +1,9 @@
 #include "modules/b_field_module.hpp"
+#include "device_state.hpp"
 #include "field_eval.hpp"
 #include "grid3d.hpp"
 #include "pfss_validation.hpp"
+#include <Kokkos_Core.hpp>
 #include <cmath>
 #include <stdexcept>
 
@@ -50,44 +52,42 @@ void BFieldModule::execute(const RunConfig &cfg, SimState &state) {
                              "boundary_conds or magnetogram before b_field.");
 
   const int n_radial = state.n_radial;
-  const std::size_t n_targets =
-      static_cast<std::size_t>(n_radial) * static_cast<std::size_t>(N);
 
-  state.b_r.assign(n_targets, 0.0);
-  state.b_theta.assign(n_targets, 0.0);
-  state.b_phi.assign(n_targets, 0.0);
+  // Upload surface sources, radii, and per-shell PFSS table to device.
+  const SurfaceSourcesView src = upload_surface_sources(state);
+  const Kokkos::View<double *> d_radii = upload_1d("radii", state.radii);
+  const SourceSurfaceTable sst = build_source_surface_table(state.radii, rss);
 
-#pragma omp parallel for schedule(guided) default(none)                        \
-    shared(N, n_targets, rss, state)
-  for (std::size_t t = 0; t < n_targets; ++t) {
-    // Inverse of idx3(k, i, N): the flattening is shell-major.
-    const int k = static_cast<int>(t / static_cast<std::size_t>(N)); // shell index
-    const int i = static_cast<int>(t % static_cast<std::size_t>(N)); // surface point index
+  // 2D device Views (n_radial, N) with layout unspecified.
+  Kokkos::View<double **> d_br("b_r", n_radial, N);
+  Kokkos::View<double **> d_btheta("b_theta", n_radial, N);
+  Kokkos::View<double **> d_bphi("b_phi", n_radial, N);
 
-    // state.x/y/z are unit DIRECTIONS; the physical target is r_k times that.
-    const double ux = state.x[i], uy = state.y[i], uz = state.z[i];
-    const double rk = state.radii[k];
+  Kokkos::parallel_for(
+      "b_field_solve",
+      Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {n_radial, N}),
+      KOKKOS_LAMBDA(const int k, const int i) {
+        const double ux = src.x(i);
+        const double uy = src.y(i);
+        const double uz = src.z(i);
+        const double rk = d_radii(k);
 
-    double Bx, By, Bz;
-    eval_B(state, rss, rk * ux, rk * uy, rk * uz, Bx, By, Bz);
+        double Bx, By, Bz;
+        eval_B(src, sst, k, rk * ux, rk * uy, rk * uz, Bx, By, Bz);
 
-    // Spherical unit vectors at the target direction. Same construction as the
-    // old tangential_field module, including the pole fallback: at sin(theta)
-    // = 0 the azimuth is undefined, and phi = 0 is the conventional choice.
-    const double cos_t = uz;
-    const double sin_t = std::sqrt(std::max(0.0, 1.0 - uz * uz));
-    const double cos_p = (sin_t > 0.0) ? ux / sin_t : 1.0;
-    const double sin_p = (sin_t > 0.0) ? uy / sin_t : 0.0;
+        const double cos_t = uz;
+        const double one_m_uz2 = 1.0 - uz * uz;
+        const double sin_t = Kokkos::sqrt(one_m_uz2 > 0.0 ? one_m_uz2 : 0.0);
+        const double cos_p = (sin_t > 0.0) ? ux / sin_t : 1.0;
+        const double sin_p = (sin_t > 0.0) ? uy / sin_t : 0.0;
 
-    // e_theta = (cos_t cos_p, cos_t sin_p, -sin_t),  e_phi = (-sin_p, cos_p, 0)
-    // e_r is the unit direction itself.
-    //
-    // eval_B already returns B = -grad(psi), so these projections are the field
-    // components directly -- no extra sign flip (the FD module differentiated
-    // psi and negated at the end, which is where its sign fix lived).
-    state.b_r[idx3(k, i, N)] = Bx * ux + By * uy + Bz * uz;
-    state.b_theta[idx3(k, i, N)] =
-        Bx * cos_t * cos_p + By * cos_t * sin_p - Bz * sin_t;
-    state.b_phi[idx3(k, i, N)] = -Bx * sin_p + By * cos_p;
-  }
+        d_br(k, i) = Bx * ux + By * uy + Bz * uz;
+        d_btheta(k, i) = Bx * cos_t * cos_p + By * cos_t * sin_p - Bz * sin_t;
+        d_bphi(k, i) = -Bx * sin_p + By * cos_p;
+      });
+  Kokkos::fence();
+
+  download_2d_field(d_br, state.b_r);
+  download_2d_field(d_btheta, state.b_theta);
+  download_2d_field(d_bphi, state.b_phi);
 }

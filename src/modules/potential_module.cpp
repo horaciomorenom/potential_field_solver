@@ -1,7 +1,9 @@
 #include "modules/potential_module.hpp"
+#include "device_state.hpp"
 #include "greens.hpp"
 #include "grid3d.hpp"
 #include "pfss_validation.hpp"
+#include <Kokkos_Core.hpp>
 #include <cmath>
 
 // The Green's function kernel and its derivation live in greens.hpp, shared
@@ -98,69 +100,59 @@ void PotentialModule::execute(const RunConfig &cfg, SimState &state) {
   // the near-field band in which singularity subtraction is applied.
   const double h = std::sqrt(4.0 * M_PI / N);
 
-  state.potential.assign(n_targets, 0.0);
+  // Upload surface sources, radii, and per-shell PFSS table to device.
+  const SurfaceSourcesView src = upload_surface_sources(state);
+  const Kokkos::View<double *> d_radii = upload_1d("radii", state.radii);
+  const SourceSurfaceTable sst = build_source_surface_table(state.radii, rss);
 
-  // One correction workspace per thread, reused across targets rather than
-  // rebuilt on the stack each iteration (it is a few KB).
-#pragma omp parallel default(none)                                             \
-    shared(N, n_radial, n_targets, inv4pi, h, rss, state)
-  {
-    SourceSurface ss;
+  // 2D device View (n_radial, N) with layout unspecified (LayoutRight on CPU,
+  // LayoutLeft on GPU).
+  Kokkos::View<double **> d_potential("psi", n_radial, N);
 
-#pragma omp for schedule(guided)
-  for (std::size_t t = 0; t < n_targets; ++t) {
-    // Inverse of idx3(k, i, N): the flattening is shell-major.
-    const int k = static_cast<int>(t / static_cast<std::size_t>(N)); // shell index
-    const int i = static_cast<int>(t % static_cast<std::size_t>(N)); // surface point index
+  Kokkos::parallel_for(
+      "potential_solve",
+      Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {n_radial, N}),
+      KOKKOS_LAMBDA(const int k, const int i) {
+        const double rk = d_radii(k);
+        const bool subtract = use_subtraction(rk, h);
+        const bool ss_active = sst.active(k);
 
-    const double rk = state.radii[k];
-    const bool subtract = use_subtraction(rk, h);
+        const double ux = src.x(i);
+        const double uy = src.y(i);
+        const double uz = src.z(i);
+        const double xt = rk * ux;
+        const double yt = rk * uy;
+        const double zt = rk * uz;
 
-    // PFSS correction coefficients depend only on the radius, so they are
-    // built once per target and reused across the whole O(N) source loop.
-    // Inactive (and free) when source_surface_radius is unset.
-    ss_init(ss, rss, rk);
+        double sum = 0.0;    // sum_j B_r[j] G_ij A_j
+        double kernel = 0.0; // sum_j G_ij A_j   (near field only)
 
-    const double xt = rk * state.x[i];
-    const double yt = rk * state.y[i];
-    const double zt = rk * state.z[i];
+        for (int j = 0; j < N; ++j) {
+          if (i == j && subtract)
+            continue;
 
-    double sum = 0.0;      // sum_j B_r[j] G_ij A_j
-    double kernel = 0.0;   // sum_j G_ij A_j   (near field only)
+          const double g =
+              ss_active ? green_function_precomp(src.x(j), src.y(j), src.z(j),
+                                                 xt, yt, zt, rk, ux, uy, uz,
+                                                 sst, k)
+                        : green_function_precomp(src.x(j), src.y(j), src.z(j),
+                                                 xt, yt, zt, rk);
 
-    for (int j = 0; j < N; ++j) {
-      // The self term is skipped in both branches: with subtraction its
-      // contribution is exactly zero, and without it (r_t > 1 + h) the target
-      // never coincides with a source.
-      if (i == j && subtract)
-        continue;
+          const double gA = g * src.areas(j);
+          sum += src.grad_r(j) * gA;
+          if (subtract)
+            kernel += gA;
+        }
 
-      // The plain kernel is called directly when no source surface is set, so
-      // that path stays bit-for-bit identical to the pre-PFSS solver rather
-      // than merely algebraically equal.
-      const double g =
-          ss.active()
-              ? green_function_precomp(state.x[j], state.y[j], state.z[j], xt,
-                                       yt, zt, rk, state.x[i], state.y[i],
-                                       state.z[i], ss)
-              : green_function_precomp(state.x[j], state.y[j], state.z[j], xt,
-                                       yt, zt, rk);
+        if (subtract) {
+          sum += src.grad_r(i) * (green_moment(rk, rss) - kernel);
+        }
 
-      sum += state.grad_r[j] * g * state.areas[j];
-      if (subtract)
-        kernel += g * state.areas[j];
-    }
+        d_potential(k, i) = inv4pi * sum;
+      });
+  Kokkos::fence();
 
-    if (subtract) {
-      // Replace the locally constant part of the density by its exact
-      // integral, cancelling the near-singular quadrature error. With a source
-      // surface that moment is 4*pi*(1/r_t - 1/R_ss); see green_moment.
-      sum += state.grad_r[i] * (green_moment(rk, rss) - kernel);
-    }
-
-    state.potential[idx3(k, i, N)] = inv4pi * sum;
-  }
-  } // omp parallel
+  download_2d_field(d_potential, state.potential);
 
   state.solve_residual = 0.0;
 }
