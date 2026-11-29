@@ -1,5 +1,7 @@
 #pragma once
+#include <Kokkos_Core.hpp>
 #include <cmath>
+#include <vector>
 
 // ---------------------------------------------------------------------------
 // Green's function kernel G(x', x) for the exterior spherical boundary
@@ -50,16 +52,18 @@
 // Kokkos port. The source-surface (PFSS) kernel is built on top of these as an
 // additive correction -- see SourceSurface below.
 // ---------------------------------------------------------------------------
-inline double green_function_precomp(double xs, double ys, double zs, double xt,
-                                     double yt, double zt, double rt) {
-  const double R = std::sqrt((xs - xt) * (xs - xt) + (ys - yt) * (ys - yt) +
-                             (zs - zt) * (zs - zt));
-  return (2.0 / R) + std::log((R + rt - 1.0) / (R + rt + 1.0));
+KOKKOS_INLINE_FUNCTION
+double green_function_precomp(double xs, double ys, double zs, double xt,
+                              double yt, double zt, double rt) {
+  const double R = Kokkos::sqrt((xs - xt) * (xs - xt) + (ys - yt) * (ys - yt) +
+                                (zs - zt) * (zs - zt));
+  return (2.0 / R) + Kokkos::log((R + rt - 1.0) / (R + rt + 1.0));
 }
 
-inline double green_function(double xs, double ys, double zs, double xt,
-                             double yt, double zt) {
-  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
+KOKKOS_INLINE_FUNCTION
+double green_function(double xs, double ys, double zs, double xt, double yt,
+                      double zt) {
+  const double rt = Kokkos::sqrt(xt * xt + yt * yt + zt * zt);
   return green_function_precomp(xs, ys, zs, xt, yt, zt, rt);
 }
 
@@ -84,14 +88,14 @@ inline double green_function(double xs, double ys, double zs, double xt,
 // which plays the same role for the field-line tracer's near-surface
 // singularity subtraction as the scalar moment does in potential_module.cpp.
 // ---------------------------------------------------------------------------
-inline void green_function_gradient_precomp(double xs, double ys, double zs,
-                                            double xt, double yt, double zt,
-                                            double rt, double &gx, double &gy,
-                                            double &gz) {
+KOKKOS_INLINE_FUNCTION
+void green_function_gradient_precomp(double xs, double ys, double zs, double xt,
+                                     double yt, double zt, double rt,
+                                     double &gx, double &gy, double &gz) {
   const double dx = xt - xs;
   const double dy = yt - ys;
   const double dz = zt - zs;
-  const double R = std::sqrt(dx * dx + dy * dy + dz * dz);
+  const double R = Kokkos::sqrt(dx * dx + dy * dy + dz * dz);
 
   const double A = R + rt;
   const double c_log = 2.0 / (A * A - 1.0);
@@ -103,10 +107,11 @@ inline void green_function_gradient_precomp(double xs, double ys, double zs,
   gz = c_R * dz + c_r * zt;
 }
 
-inline void green_function_gradient(double xs, double ys, double zs, double xt,
-                                    double yt, double zt, double &gx,
-                                    double &gy, double &gz) {
-  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
+KOKKOS_INLINE_FUNCTION
+void green_function_gradient(double xs, double ys, double zs, double xt,
+                             double yt, double zt, double &gx, double &gy,
+                             double &gz) {
+  const double rt = Kokkos::sqrt(xt * xt + yt * yt + zt * zt);
   green_function_gradient_precomp(xs, ys, zs, xt, yt, zt, rt, gx, gy, gz);
 }
 
@@ -122,7 +127,8 @@ inline void green_function_gradient(double xs, double ys, double zs, double xt,
 // loses. Do not reuse this predicate for B -- doing so cost a 700x error jump
 // across r = 1 + h. See field_eval.hpp for the measurements.
 // ---------------------------------------------------------------------------
-inline bool use_subtraction(double rt, double h) { return (rt - 1.0) < h; }
+KOKKOS_INLINE_FUNCTION
+bool use_subtraction(double rt, double h) { return (rt - 1.0) < h; }
 
 // ---------------------------------------------------------------------------
 // SOURCE-SURFACE (PFSS) KERNEL
@@ -197,11 +203,12 @@ inline bool use_subtraction(double rt, double h) { return (rt - 1.0) < h; }
 // than silently truncating.
 constexpr int SS_MAX_L = 512;
 
-inline int ss_lmax(double rss, double r) {
+KOKKOS_INLINE_FUNCTION
+int ss_lmax(double rss, double r) {
   const double ratio = (rss * rss) / r;
   if (ratio <= 1.0)
     return SS_MAX_L; // not reachable for r <= rss < rss^2; defensive only
-  const int l = static_cast<int>(std::ceil(39.0 / std::log(ratio)));
+  const int l = static_cast<int>(Kokkos::ceil(39.0 / Kokkos::log(ratio)));
   return (l < 0) ? 0 : (l > SS_MAX_L ? SS_MAX_L : l);
 }
 
@@ -228,10 +235,12 @@ struct SourceSurface {
   double c[SS_MAX_L + 1];  // (2l+1) * C_l(r)
   double cp[SS_MAX_L + 1]; // (2l+1) * C_l'(r)
 
+  KOKKOS_INLINE_FUNCTION
   bool active() const { return rss > 0.0 && lmax >= 0; }
 };
 
-inline void ss_init(SourceSurface &ss, double rss, double r) {
+KOKKOS_INLINE_FUNCTION
+void ss_init(SourceSurface &ss, double rss, double r) {
   ss.rss = rss;
   if (rss <= 0.0) {
     ss.lmax = -1;
@@ -265,31 +274,33 @@ inline void ss_init(SourceSurface &ss, double rss, double r) {
 // With rss <= 0 these reduce to the open-kernel forms 1/[(l+1) r^(l+1)] and
 // -1/r^(l+2), i.e. the familiar psi = Y_l/r^(l+1). Written with q = R_ss^-(2l+1)
 // factored out of numerator and denominator, as in ss_init.
-inline void ss_multiplier(int l, double r, double rss, double &M, double &dM) {
+KOKKOS_INLINE_FUNCTION
+void ss_multiplier(int l, double r, double rss, double &M, double &dM) {
   if (rss <= 0.0) {
-    M = 1.0 / ((l + 1) * std::pow(r, l + 1));
-    dM = -std::pow(r, -(l + 2));
+    M = 1.0 / ((l + 1) * Kokkos::pow(r, l + 1));
+    dM = -Kokkos::pow(r, -(l + 2));
     return;
   }
-  const double q = std::pow(rss, -(2 * l + 1));
+  const double q = Kokkos::pow(rss, -(2 * l + 1));
   const double den = l * q + (l + 1);
-  M = (std::pow(r, -(l + 1)) - q * std::pow(r, l)) / den;
-  dM = -((l + 1) * std::pow(r, -(l + 2)) + l * q * std::pow(r, l - 1)) / den;
+  M = (Kokkos::pow(r, -(l + 1)) - q * Kokkos::pow(r, l)) / den;
+  dM = -((l + 1) * Kokkos::pow(r, -(l + 2)) + l * q * Kokkos::pow(r, l - 1)) /
+       den;
 }
 
 // Exact zeroth moment of the kernel, integral_{S^2} G dS. Used by the
 // singularity subtraction in potential_module. Reduces to 4*pi/r_t when the
 // source surface is disabled.
-inline double green_moment(double rt, double rss) {
-  return (rss > 0.0) ? 4.0 * M_PI * (1.0 / rt - 1.0 / rss)
-                     : 4.0 * M_PI / rt;
+KOKKOS_INLINE_FUNCTION
+double green_moment(double rt, double rss) {
+  return (rss > 0.0) ? 4.0 * M_PI * (1.0 / rt - 1.0 / rss) : 4.0 * M_PI / rt;
 }
 
 // PFSS kernel with precomputed target radius rt and unit direction r_hat.
-inline double green_function_precomp(double xs, double ys, double zs, double xt,
-                                     double yt, double zt, double rt,
-                                     double rhx, double rhy, double rhz,
-                                     const SourceSurface &ss) {
+KOKKOS_INLINE_FUNCTION
+double green_function_precomp(double xs, double ys, double zs, double xt,
+                              double yt, double zt, double rt, double rhx,
+                              double rhy, double rhz, const SourceSurface &ss) {
   const double g = green_function_precomp(xs, ys, zs, xt, yt, zt, rt);
   if (!ss.active())
     return g;
@@ -310,20 +321,21 @@ inline double green_function_precomp(double xs, double ys, double zs, double xt,
   return g + sum;
 }
 
-inline double green_function(double xs, double ys, double zs, double xt,
-                             double yt, double zt, const SourceSurface &ss) {
-  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
+KOKKOS_INLINE_FUNCTION
+double green_function(double xs, double ys, double zs, double xt, double yt,
+                      double zt, const SourceSurface &ss) {
+  const double rt = Kokkos::sqrt(xt * xt + yt * yt + zt * zt);
   return green_function_precomp(xs, ys, zs, xt, yt, zt, rt, xt / rt, yt / rt,
                                 zt / rt, ss);
 }
 
 // Target gradient of the PFSS kernel with precomputed rt and r_hat.
-inline void green_function_gradient_precomp(double xs, double ys, double zs,
-                                            double xt, double yt, double zt,
-                                            double rt, double rhx, double rhy,
-                                            double rhz, const SourceSurface &ss,
-                                            double &gx, double &gy,
-                                            double &gz) {
+KOKKOS_INLINE_FUNCTION
+void green_function_gradient_precomp(double xs, double ys, double zs, double xt,
+                                     double yt, double zt, double rt,
+                                     double rhx, double rhy, double rhz,
+                                     const SourceSurface &ss, double &gx,
+                                     double &gy, double &gz) {
   green_function_gradient_precomp(xs, ys, zs, xt, yt, zt, rt, gx, gy, gz);
   if (!ss.active())
     return;
@@ -357,11 +369,248 @@ inline void green_function_gradient_precomp(double xs, double ys, double zs,
   gz += radial * rhz + t * (zs - u * rhz);
 }
 
-inline void green_function_gradient(double xs, double ys, double zs, double xt,
-                                    double yt, double zt,
-                                    const SourceSurface &ss, double &gx,
-                                    double &gy, double &gz) {
-  const double rt = std::sqrt(xt * xt + yt * yt + zt * zt);
+KOKKOS_INLINE_FUNCTION
+void green_function_gradient(double xs, double ys, double zs, double xt,
+                             double yt, double zt, const SourceSurface &ss,
+                             double &gx, double &gy, double &gz) {
+  const double rt = Kokkos::sqrt(xt * xt + yt * yt + zt * zt);
   green_function_gradient_precomp(xs, ys, zs, xt, yt, zt, rt, xt / rt, yt / rt,
                                   zt / rt, ss, gx, gy, gz);
+}
+
+// ---------------------------------------------------------------------------
+// Zero-array, on-the-fly PFSS recurrence overloads for GPU/scattered-radius
+// callers (e.g. direct field-line tracing). Computes C_l(r) and C_l'(r) inside
+// the Legendre l-loop using only scalar (q, a, b) recurrences — no stack array.
+// ---------------------------------------------------------------------------
+KOKKOS_INLINE_FUNCTION
+double green_function_precomp(double xs, double ys, double zs, double xt,
+                              double yt, double zt, double rt, double rhx,
+                              double rhy, double rhz, double rss) {
+  const double g = green_function_precomp(xs, ys, zs, xt, yt, zt, rt);
+  if (rss <= 0.0)
+    return g;
+
+  const int lmax = ss_lmax(rss, rt);
+  double u = xs * rhx + ys * rhy + zs * rhz;
+  u = (u > 1.0) ? 1.0 : ((u < -1.0) ? -1.0 : u);
+
+  double q = 1.0 / rss;
+  double a = 1.0 / (rt * rss);
+  double b = 1.0 / rss;
+  const double inv_rss2 = 1.0 / (rss * rss);
+  const double inv_rt = 1.0 / rt;
+
+  double p0 = 1.0, p1 = u;
+  double sum = 0.0;
+
+  for (int l = 0; l <= lmax; ++l) {
+    double p;
+    if (l == 0) {
+      p = p0;
+    } else if (l == 1) {
+      p = p1;
+    } else {
+      p = ((2 * l - 1) * u * p1 - (l - 1) * p0) / l;
+      p0 = p1;
+      p1 = p;
+    }
+    const double den = l * q + (l + 1);
+    const double two_l_1 = 2 * l + 1;
+    const double c_l = -two_l_1 * (l * a + (l + 1) * b) / ((l + 1) * den);
+    sum += c_l * p;
+
+    q *= inv_rss2;
+    a *= inv_rss2 * inv_rt;
+    b *= rt * inv_rss2;
+  }
+  return g + sum;
+}
+
+KOKKOS_INLINE_FUNCTION
+void green_function_gradient_precomp(double xs, double ys, double zs, double xt,
+                                     double yt, double zt, double rt,
+                                     double rhx, double rhy, double rhz,
+                                     double rss, double &gx, double &gy,
+                                     double &gz) {
+  green_function_gradient_precomp(xs, ys, zs, xt, yt, zt, rt, gx, gy, gz);
+  if (rss <= 0.0)
+    return;
+
+  const int lmax = ss_lmax(rss, rt);
+  double u = xs * rhx + ys * rhy + zs * rhz;
+  u = (u > 1.0) ? 1.0 : ((u < -1.0) ? -1.0 : u);
+
+  double q = 1.0 / rss;
+  double a = 1.0 / (rt * rss);
+  double b = 1.0 / rss;
+  const double inv_rss2 = 1.0 / (rss * rss);
+  const double inv_rt = 1.0 / rt;
+
+  double p0 = 1.0, p1 = u;
+  double d0 = 0.0, d1 = 1.0;
+  double radial = 0.0;
+  double tangent = 0.0;
+
+  for (int l = 0; l <= lmax; ++l) {
+    double p, d;
+    if (l == 0) {
+      p = p0;
+      d = d0;
+    } else if (l == 1) {
+      p = p1;
+      d = d1;
+    } else {
+      p = ((2 * l - 1) * u * p1 - (l - 1) * p0) / l;
+      d = ((2 * l - 1) * (p1 + u * d1) - (l - 1) * d0) / l;
+      p0 = p1;
+      p1 = p;
+      d0 = d1;
+      d1 = d;
+    }
+    const double den = l * q + (l + 1);
+    const double two_l_1 = 2 * l + 1;
+    const double c_l = -two_l_1 * (l * a + (l + 1) * b) / ((l + 1) * den);
+    const double cp_l = -two_l_1 * l * (b - a) * inv_rt / den;
+    radial += cp_l * p;
+    tangent += c_l * d;
+
+    q *= inv_rss2;
+    a *= inv_rss2 * inv_rt;
+    b *= rt * inv_rss2;
+  }
+
+  const double t = tangent * inv_rt;
+  gx += radial * rhx + t * (xs - u * rhx);
+  gy += radial * rhy + t * (ys - u * rhy);
+  gz += radial * rhz + t * (zs - u * rhz);
+}
+
+// ---------------------------------------------------------------------------
+// Compact per-shell PFSS coefficient table in device memory for fixed-shell
+// sweeps (PotentialModule, BFieldModule). Avoids stack-allocating SourceSurface
+// (~8.2 KB) inside GPU kernels while keeping O(L) coefficient setup hoisted
+// out of the O(N^2) source-target loops.
+// ---------------------------------------------------------------------------
+struct SourceSurfaceTable {
+  double rss = 0.0;
+  Kokkos::View<double **> c;  // (n_radial, max_l + 1)
+  Kokkos::View<double **> cp; // (n_radial, max_l + 1)
+  Kokkos::View<int *> lmax;   // (n_radial)
+
+  KOKKOS_INLINE_FUNCTION
+  bool active(int k) const { return rss > 0.0 && lmax(k) >= 0; }
+};
+
+inline SourceSurfaceTable
+build_source_surface_table(const std::vector<double> &radii, double rss) {
+  SourceSurfaceTable tbl;
+  tbl.rss = rss;
+  const int n_radial = static_cast<int>(radii.size());
+  tbl.lmax = Kokkos::View<int *>("ss_lmax", n_radial);
+  if (rss <= 0.0 || n_radial == 0) {
+    Kokkos::deep_copy(tbl.lmax, -1);
+    return tbl;
+  }
+
+  int max_l = 0;
+  auto h_lmax = Kokkos::create_mirror_view(tbl.lmax);
+  for (int k = 0; k < n_radial; ++k) {
+    h_lmax(k) = ss_lmax(rss, radii[k]);
+    if (h_lmax(k) > max_l)
+      max_l = h_lmax(k);
+  }
+  Kokkos::deep_copy(tbl.lmax, h_lmax);
+
+  tbl.c = Kokkos::View<double **>("ss_c", n_radial, max_l + 1);
+  tbl.cp = Kokkos::View<double **>("ss_cp", n_radial, max_l + 1);
+  auto h_c = Kokkos::create_mirror_view(tbl.c);
+  auto h_cp = Kokkos::create_mirror_view(tbl.cp);
+
+  for (int k = 0; k < n_radial; ++k) {
+    const double r = radii[k];
+    const int lm = h_lmax(k);
+    double q = 1.0 / rss;
+    double a = 1.0 / (r * rss);
+    double b = 1.0 / rss;
+    const double inv_rss2 = 1.0 / (rss * rss);
+    for (int l = 0; l <= lm; ++l) {
+      const double den = l * q + (l + 1);
+      const double two_l_1 = 2 * l + 1;
+      h_c(k, l) = -two_l_1 * (l * a + (l + 1) * b) / ((l + 1) * den);
+      h_cp(k, l) = -two_l_1 * l * (b - a) / (r * den);
+      q *= inv_rss2;
+      a *= inv_rss2 / r;
+      b *= r * inv_rss2;
+    }
+  }
+  Kokkos::deep_copy(tbl.c, h_c);
+  Kokkos::deep_copy(tbl.cp, h_cp);
+  return tbl;
+}
+
+KOKKOS_INLINE_FUNCTION
+double green_function_precomp(double xs, double ys, double zs, double xt,
+                              double yt, double zt, double rt, double rhx,
+                              double rhy, double rhz,
+                              const SourceSurfaceTable &sst, int k) {
+  const double g = green_function_precomp(xs, ys, zs, xt, yt, zt, rt);
+  if (!sst.active(k))
+    return g;
+
+  const int lm = sst.lmax(k);
+  double u = xs * rhx + ys * rhy + zs * rhz;
+  u = (u > 1.0) ? 1.0 : ((u < -1.0) ? -1.0 : u);
+
+  double p0 = 1.0, p1 = u;
+  double sum = sst.c(k, 0) * p0;
+  if (lm >= 1)
+    sum += sst.c(k, 1) * p1;
+  for (int l = 2; l <= lm; ++l) {
+    const double p = ((2 * l - 1) * u * p1 - (l - 1) * p0) / l;
+    sum += sst.c(k, l) * p;
+    p0 = p1;
+    p1 = p;
+  }
+  return g + sum;
+}
+
+KOKKOS_INLINE_FUNCTION
+void green_function_gradient_precomp(double xs, double ys, double zs, double xt,
+                                     double yt, double zt, double rt,
+                                     double rhx, double rhy, double rhz,
+                                     const SourceSurfaceTable &sst, int k,
+                                     double &gx, double &gy, double &gz) {
+  green_function_gradient_precomp(xs, ys, zs, xt, yt, zt, rt, gx, gy, gz);
+  if (!sst.active(k))
+    return;
+
+  const int lm = sst.lmax(k);
+  double u = xs * rhx + ys * rhy + zs * rhz;
+  u = (u > 1.0) ? 1.0 : ((u < -1.0) ? -1.0 : u);
+
+  double p0 = 1.0, p1 = u;
+  double d0 = 0.0, d1 = 1.0;
+
+  double radial = sst.cp(k, 0) * p0;
+  double tangent = 0.0;
+  if (lm >= 1) {
+    radial += sst.cp(k, 1) * p1;
+    tangent += sst.c(k, 1) * d1;
+  }
+  for (int l = 2; l <= lm; ++l) {
+    const double p = ((2 * l - 1) * u * p1 - (l - 1) * p0) / l;
+    const double d = ((2 * l - 1) * (p1 + u * d1) - (l - 1) * d0) / l;
+    radial += sst.cp(k, l) * p;
+    tangent += sst.c(k, l) * d;
+    p0 = p1;
+    p1 = p;
+    d0 = d1;
+    d1 = d;
+  }
+
+  const double t = tangent / rt;
+  gx += radial * rhx + t * (xs - u * rhx);
+  gy += radial * rhy + t * (ys - u * rhy);
+  gz += radial * rhz + t * (zs - u * rhz);
 }
